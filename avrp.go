@@ -52,6 +52,8 @@ func main() {
 	var toggleThumb bool
 	var screenShare bool
 	var screenPreset string
+	var screenLatency string
+	var screenSegmentSeconds int
 	var screenWidth int
 	var screenHeight int
 	var screenFps int
@@ -71,6 +73,8 @@ func main() {
 	flag.BoolVar(&toggleThumb, "toggle-thumb", false, "toggles disable/enable thumbnail generation")
 	flag.BoolVar(&screenShare, "screenshare", false, "captures the Windows desktop and exposes it as a video source")
 	flag.StringVar(&screenPreset, "screen-preset", "medium", "screenshare preset: low, medium, high or ultra")
+	flag.StringVar(&screenLatency, "screen-latency", "low", "screenshare latency mode: low, balanced or stable")
+	flag.IntVar(&screenSegmentSeconds, "screen-segment-seconds", 0, "screenshare HLS segment length in seconds (1-5, overrides latency mode)")
 	flag.IntVar(&screenWidth, "screen-width", 0, "screenshare capture width (overrides preset)")
 	flag.IntVar(&screenHeight, "screen-height", 0, "screenshare capture height (overrides preset)")
 	flag.IntVar(&screenFps, "screen-fps", 0, "screenshare capture fps (overrides preset)")
@@ -135,15 +139,17 @@ func main() {
 
 	if screenShare {
 		cfg, err := screenshare.Build(screenshare.Options{
-			Enabled:     true,
-			Preset:      screenPreset,
-			Width:       screenWidth,
-			Height:      screenHeight,
-			FPS:         screenFps,
-			BitrateMbps: screenBitrate,
-			Source:      screenSource,
-			Window:      screenWindow,
-			AudioDevice: screenAudioDevice,
+			Enabled:        true,
+			Preset:         screenPreset,
+			Latency:        screenLatency,
+			SegmentSeconds: screenSegmentSeconds,
+			Width:          screenWidth,
+			Height:         screenHeight,
+			FPS:            screenFps,
+			BitrateMbps:    screenBitrate,
+			Source:         screenSource,
+			Window:         screenWindow,
+			AudioDevice:    screenAudioDevice,
 		})
 		if err != nil {
 			log.Fatalf("screenshare config: %v", err)

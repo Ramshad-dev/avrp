@@ -24,6 +24,10 @@ Usage of avrp:
         captures the Windows desktop and exposes it as a video source
   -screen-preset string
         screenshare preset: low, medium, high or ultra (default "medium")
+  -screen-latency string
+        screenshare latency mode: low, balanced or stable (default "low")
+  -screen-segment-seconds int
+        screenshare HLS segment length in seconds (1-5, overrides latency mode)
   -screen-width int
         screenshare capture width (overrides preset)
   -screen-height int
@@ -71,6 +75,9 @@ avrp --dir "C:\Users\User\Video\" --screenshare
 
 # 1080p30 with a specific system-audio loopback device
 avrp --dir "C:\Users\User\Video\" --screenshare --screen-preset high --screen-audio-device "virtual-audio-capturer"
+
+# lower latency, more tolerant of weak Wi-Fi
+avrp --dir "C:\Users\User\Video\" --screenshare --screen-latency stable
 ```
 
 ### Screensharing
@@ -78,6 +85,16 @@ avrp --dir "C:\Users\User\Video\" --screenshare --screen-preset high --screen-au
 `--screenshare` captures the Windows desktop with ffmpeg, encodes H.264/AAC, and serves an HLS playlist as a synthetic `screenshare.m3u8` entry in the player's file browser. Capture settings are fixed at startup. If no DirectShow loopback device is found, capture falls back to video-only.
 
 Presets: `low` (960x540@15), `medium` (1280x720@30), `high` (1920x1080@30), `ultra` (1920x1080@60). Individual `--screen-*` flags override the preset. System audio requires a virtual audio device such as `virtual-audio-capturer` or VB-Audio Cable; use `--screen-audio-device` to pick one explicitly.
+
+Latency is controlled by `--screen-latency` (fixed at startup):
+
+| Mode | Segments | Playlist | Expected latency | Notes |
+| --- | --- | --- | --- | --- |
+| `low` (default) | 1s | 2 entries | ~1-1.5s | Aggressive live-edge playback |
+| `balanced` | 2s | 3 entries | ~2s | Moderate |
+| `stable` | 3s | 4 entries | ~3-4s | Most tolerant of weak Wi-Fi |
+
+`--screen-segment-seconds 1-5` overrides the segment length from the chosen mode. The player reads the active mode and its hls.js tuning from `GET /screen/config`; ordinary `.m3u8` files in the library are unaffected.
 
 The player must include HLS support (`libs/hls/hls.min.js` and the `hls.js` hook in `main/components/VideoState.js`). The installed `dist` is already patched, but running `--update` will replace it with the published player; publish those player changes to the fork to keep screensharing after updates.
 # installation

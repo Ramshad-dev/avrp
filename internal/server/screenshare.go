@@ -4,9 +4,7 @@ import (
 	"encoding/json"
 	"mime"
 	"net/http"
-	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/mysterion/avrp/internal/screenshare"
 )
@@ -57,27 +55,8 @@ func mountScreenshare(mux *http.ServeMux) {
 	}
 
 	playlist := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		data, err := os.ReadFile(filepath.Join(screenDir, screenshare.PlaylistName))
-		if err != nil {
-			http.NotFound(w, r)
-			return
-		}
-
-		// The local ffmpeg build has no -hls_baseurl option, so segment URLs are
-		// rewritten here to point at the /file/screenshare/ route.
-		lines := strings.Split(string(data), "\n")
-		for i, line := range lines {
-			trimmed := strings.TrimSpace(line)
-			if trimmed == "" || strings.HasPrefix(trimmed, "#") {
-				continue
-			}
-			if !strings.HasPrefix(trimmed, "/") {
-				lines[i] = "/file/screenshare/" + trimmed
-			}
-		}
-
-		w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
-		_, _ = w.Write([]byte(strings.Join(lines, "\n")))
+		// ffmpeg writes absolute segment URLs via -hls_base_url.
+		http.ServeFile(w, r, filepath.Join(screenDir, screenshare.PlaylistName))
 	})
 	mux.Handle("/file/screenshare.m3u8", noStoreHandler{next: playlist})
 

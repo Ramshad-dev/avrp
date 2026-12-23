@@ -13,6 +13,40 @@ func TestBuildDefaults(t *testing.T) {
 	if c.H264Level != "4.1" {
 		t.Fatalf("expected level 4.1, got %s", c.H264Level)
 	}
+	if c.LatencyMode != "low" || c.SegmentSeconds != 1 || c.PlaylistSize != 2 || c.KeyframeSeconds != 1 {
+		t.Fatalf("unexpected low-latency defaults: %+v", c)
+	}
+	if !c.Hls.LowLatencyMode || c.Hls.LiveSyncDurationCount != 1 {
+		t.Fatalf("unexpected hls tuning: %+v", c.Hls)
+	}
+}
+
+func TestBuildLatencyModes(t *testing.T) {
+	stable, err := Build(Options{Enabled: true, Preset: "high", Latency: "stable"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stable.SegmentSeconds != 3 || stable.PlaylistSize != 4 || stable.Hls.LowLatencyMode {
+		t.Fatalf("unexpected stable mode: %+v, %+v", stable, stable.Hls)
+	}
+
+	balanced, err := Build(Options{Enabled: true, Latency: "balanced"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if balanced.SegmentSeconds != 2 || balanced.PlaylistSize != 3 {
+		t.Fatalf("unexpected balanced mode: %+v", balanced)
+	}
+}
+
+func TestBuildSegmentOverride(t *testing.T) {
+	c, err := Build(Options{Enabled: true, Latency: "low", SegmentSeconds: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.SegmentSeconds != 2 || c.KeyframeSeconds != 2 || c.PlaylistSize != 2 {
+		t.Fatalf("segment override not applied: %+v", c)
+	}
 }
 
 func TestBuildOverrides(t *testing.T) {
@@ -43,6 +77,8 @@ func TestBuildRejectsInvalid(t *testing.T) {
 		{Enabled: true, FPS: 61},
 		{Enabled: true, BitrateMbps: -1, Preset: "medium"},
 		{Enabled: true, Source: "window"},
+		{Enabled: true, Latency: "realtime"},
+		{Enabled: true, SegmentSeconds: 6},
 	}
 	for i, o := range tests {
 		if _, err := Build(o); err == nil {

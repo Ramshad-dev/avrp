@@ -6,23 +6,34 @@ import (
 	"strings"
 )
 
+// HlsConfig is the hls.js tuning sent to the player through /screen/config.
+type HlsConfig struct {
+	LowLatencyMode              bool `json:"lowLatencyMode"`
+	LiveSyncDurationCount       int  `json:"liveSyncDurationCount"`
+	LiveMaxLatencyDurationCount int  `json:"liveMaxLatencyDurationCount,omitempty"`
+	MaxLiveSyncPlaybackRate     int  `json:"maxLiveSyncPlaybackRate,omitempty"`
+}
+
 // Options mirrors the command-line flags for screenshare.
 type Options struct {
-	Enabled     bool
-	Preset      string
-	Width       int
-	Height      int
-	FPS         int
-	BitrateMbps int
-	Source      string
-	Window      string
-	AudioDevice string
+	Enabled        bool
+	Preset         string
+	Latency        string
+	SegmentSeconds int
+	Width          int
+	Height         int
+	FPS            int
+	BitrateMbps    int
+	Source         string
+	Window         string
+	AudioDevice    string
 }
 
 // Config is the validated, runtime configuration used to build the ffmpeg command.
 type Config struct {
 	Enabled     bool
 	Preset      string
+	LatencyMode string
 	Source      string
 	Window      string
 	Width       int
@@ -36,22 +47,25 @@ type Config struct {
 	PlaylistSize    int
 	KeyframeSeconds int
 	H264Level       string
+	Hls             HlsConfig
 }
 
 // Info is the JSON representation exposed to the player.
 type Info struct {
-	Enabled        bool   `json:"enabled"`
-	Preset         string `json:"preset"`
-	Source         string `json:"source"`
-	Width          int    `json:"width"`
-	Height         int    `json:"height"`
-	FPS            int    `json:"fps"`
-	BitrateKbps    int    `json:"bitrateKbps"`
-	Audio          bool   `json:"audioEnabled"`
-	AudioDevice    string `json:"audioDevice,omitempty"`
-	Transport      string `json:"transport"`
-	Path           string `json:"path"`
-	SegmentSeconds int    `json:"segmentSeconds"`
+	Enabled        bool      `json:"enabled"`
+	Preset         string    `json:"preset"`
+	LatencyMode    string    `json:"latencyMode"`
+	Source         string    `json:"source"`
+	Width          int       `json:"width"`
+	Height         int       `json:"height"`
+	FPS            int       `json:"fps"`
+	BitrateKbps    int       `json:"bitrateKbps"`
+	Audio          bool      `json:"audioEnabled"`
+	AudioDevice    string    `json:"audioDevice,omitempty"`
+	Transport      string    `json:"transport"`
+	Path           string    `json:"path"`
+	SegmentSeconds int       `json:"segmentSeconds"`
+	Hls            HlsConfig `json:"hls"`
 }
 
 type preset struct {
@@ -68,9 +82,36 @@ var presets = map[string]preset{
 	"ultra":  {width: 1920, height: 1080, fps: 60, bps: 16},
 }
 
+type latencyMode struct {
+	segmentSeconds  int
+	playlistSize    int
+	keyframeSeconds int
+	hls             HlsConfig
+}
+
+var latencyModes = map[string]latencyMode{
+	"low": {
+		segmentSeconds: 1, playlistSize: 2, keyframeSeconds: 1,
+		hls: HlsConfig{LowLatencyMode: true, LiveSyncDurationCount: 1, LiveMaxLatencyDurationCount: 2, MaxLiveSyncPlaybackRate: 2},
+	},
+	"balanced": {
+		segmentSeconds: 2, playlistSize: 3, keyframeSeconds: 2,
+		hls: HlsConfig{LowLatencyMode: true, LiveSyncDurationCount: 2, LiveMaxLatencyDurationCount: 4, MaxLiveSyncPlaybackRate: 2},
+	},
+	"stable": {
+		segmentSeconds: 3, playlistSize: 4, keyframeSeconds: 3,
+		hls: HlsConfig{LowLatencyMode: false, LiveSyncDurationCount: 3},
+	},
+}
+
 // PresetNames returns the supported preset names in a stable order.
 func PresetNames() []string {
 	return []string{"low", "medium", "high", "ultra"}
+}
+
+// LatencyNames returns the supported latency mode names in a stable order.
+func LatencyNames() []string {
+	return []string{"low", "balanced", "stable"}
 }
 
 // Build validates the options and fills in preset defaults.
@@ -89,8 +130,18 @@ func Build(o Options) (Config, error) {
 		return c, fmt.Errorf("unknown screen preset %q (valid: %s)", o.Preset, strings.Join(PresetNames(), ", "))
 	}
 
+	latency := strings.ToLower(strings.TrimSpace(o.Latency))
+	if latency == "" {
+		latency = "low"
+	}
+	lm, ok := latencyModes[latency]
+	if !ok {
+		return c, fmt.Errorf("unknown screen latency mode %q (valid: %s)", o.Latency, strings.Join(LatencyNames(), ", "))
+	}
+
 	c.Enabled = true
 	c.Preset = name
+	c.LatencyMode = latency
 	c.Width = o.Width
 	if c.Width == 0 {
 		c.Width = p.width
@@ -134,9 +185,18 @@ func Build(o Options) (Config, error) {
 		return c, fmt.Errorf("invalid screen bitrate %d Mbps (valid: 1-100)", c.BitrateMbps)
 	}
 
-	c.SegmentSeconds = 2
-	c.PlaylistSize = 3
-	c.KeyframeSeconds = 2
+	c.SegmentSeconds = lm.segmentSeconds
+	c.PlaylistSize = lm.playlistSize
+	c.KeyframeSeconds = lm.keyframeSeconds
+	c.Hls = lm.hls
+	if o.SegmentSeconds != 0 {
+		if o.SegmentSeconds < 1 || o.SegmentSeconds > 5 {
+			return c, fmt.Errorf("invalid screen segment length %d seconds (valid: 1-5)", o.SegmentSeconds)
+		}
+		c.SegmentSeconds = o.SegmentSeconds
+		c.KeyframeSeconds = o.SegmentSeconds
+	}
+
 	if c.FPS > 30 || c.Width*c.Height > 1920*1080 {
 		c.H264Level = "4.2"
 	} else {
@@ -151,6 +211,7 @@ func (c Config) Info() Info {
 	return Info{
 		Enabled:        c.Enabled,
 		Preset:         c.Preset,
+		LatencyMode:    c.LatencyMode,
 		Source:         c.Source,
 		Width:          c.Width,
 		Height:         c.Height,
@@ -161,5 +222,6 @@ func (c Config) Info() Info {
 		Transport:      "hls",
 		Path:           "/file/screenshare.m3u8",
 		SegmentSeconds: c.SegmentSeconds,
+		Hls:            c.Hls,
 	}
 }

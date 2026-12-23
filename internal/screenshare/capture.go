@@ -171,6 +171,7 @@ func buildArgs(cfg Config, dir string) []string {
 
 	args = append(args,
 		"-f", "hls",
+		"-hls_base_url", "/file/screenshare/",
 		"-hls_time", fmt.Sprintf("%d", cfg.SegmentSeconds),
 		"-hls_list_size", fmt.Sprintf("%d", cfg.PlaylistSize),
 		"-hls_flags", "delete_segments+independent_segments",
