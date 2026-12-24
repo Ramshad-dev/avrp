@@ -97,6 +97,12 @@ Latency is controlled by `--screen-latency` (fixed at startup):
 `--screen-segment-seconds 1-5` overrides the segment length from the chosen mode. The player reads the active mode and its hls.js tuning from `GET /screen/config`; ordinary `.m3u8` files in the library are unaffected.
 
 The player must include HLS support (`libs/hls/hls.min.js` and the `hls.js` hook in `main/components/VideoState.js`). The installed `dist` is already patched, but running `--update` will replace it with the published player; publish those player changes to the fork to keep screensharing after updates.
+
+### Realtime upload (WebRTC)
+
+The server can also stream video over WebRTC through the same capture path. This is a server-side signaling scaffold: it exposes `GET /screen/webrtc/offer`, `POST /screen/webrtc/answer`, and `GET /screen/webrtc/ice_servers`, and it accepts a browser answer back to the server so the two peers can connect. The SDP offer, ICE servers, and one-way video pipeline are not yet wired into ffmpeg or a media source, so no live WebRTC stream is produced yet.
+
+Use this path when you want the client to choose the ICE/STUN setup and when you plan to pass a live media source into an RTCPeerConnection instead of HLS. The playlist and segment serving are unchanged, so HLS screensharing still works while you add the WebRTC media path.
 # installation
 ## go cli
 ```sh
