@@ -61,6 +61,7 @@ func main() {
 	var screenSource string
 	var screenWindow string
 	var screenAudioDevice string
+	var screenTransport string
 
 	flag.BoolVar(&utils.DEV, "dev", false, "starts in dev mode, serves 'index.html' from current directory")
 	flag.BoolVar(&update, "update", false, "checks & downloads the latest version(commit) of 'aframe-vr-player'")
@@ -82,6 +83,7 @@ func main() {
 	flag.StringVar(&screenSource, "screen-source", "desktop", "screenshare source: desktop or window")
 	flag.StringVar(&screenWindow, "screen-window", "", "window title to capture when --screen-source=window")
 	flag.StringVar(&screenAudioDevice, "screen-audio-device", "", "DirectShow audio loopback device for screenshare")
+	flag.StringVar(&screenTransport, "screen-transport", "hls", "screenshare transport: hls or webrtc")
 
 	flag.Parse()
 
@@ -140,6 +142,7 @@ func main() {
 	if screenShare {
 		cfg, err := screenshare.Build(screenshare.Options{
 			Enabled:        true,
+			Transport:      screenTransport,
 			Preset:         screenPreset,
 			Latency:        screenLatency,
 			SegmentSeconds: screenSegmentSeconds,
@@ -162,13 +165,24 @@ func main() {
 
 		cfg.AudioDevice, cfg.Audio = screenshare.PickAudioDevice(ffmpeg, cfg.AudioDevice)
 
-		capture, err := screenshare.Start(cfg, ffmpeg)
-		if err != nil {
-			log.Fatalf("screenshare: %v", err)
-		}
-		defer capture.Stop()
+		if cfg.Transport == "webrtc" {
+			state, err := screenshare.NewWebRTC(cfg, ffmpeg)
+			if err != nil {
+				log.Fatalf("screenshare: %v", err)
+			}
+			defer state.Stop()
 
-		server.SetScreenshare(cfg.Info(), capture.Dir())
+			screenshare.SetWebRTCState(state)
+			server.SetScreenshare(cfg.Info(), state.Dir())
+		} else {
+			capture, err := screenshare.Start(cfg, ffmpeg)
+			if err != nil {
+				log.Fatalf("screenshare: %v", err)
+			}
+			defer capture.Stop()
+
+			server.SetScreenshare(cfg.Info(), capture.Dir())
+		}
 	}
 
 	server.Init(servDir)

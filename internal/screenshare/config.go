@@ -17,6 +17,7 @@ type HlsConfig struct {
 // Options mirrors the command-line flags for screenshare.
 type Options struct {
 	Enabled        bool
+	Transport      string
 	Preset         string
 	Latency        string
 	SegmentSeconds int
@@ -32,6 +33,7 @@ type Options struct {
 // Config is the validated, runtime configuration used to build the ffmpeg command.
 type Config struct {
 	Enabled     bool
+	Transport   string
 	Preset      string
 	LatencyMode string
 	Source      string
@@ -172,6 +174,14 @@ func Build(o Options) (Config, error) {
 	}
 	c.AudioDevice = strings.TrimSpace(o.AudioDevice)
 
+	c.Transport = strings.ToLower(strings.TrimSpace(o.Transport))
+	if c.Transport == "" {
+		c.Transport = "hls"
+	}
+	if c.Transport != "hls" && c.Transport != "webrtc" {
+		return c, fmt.Errorf("invalid screen transport %q (valid: hls, webrtc)", o.Transport)
+	}
+
 	if c.Width < 320 || c.Width > 7680 || c.Height < 240 || c.Height > 4320 {
 		return c, fmt.Errorf("invalid screen size %dx%d", c.Width, c.Height)
 	}
@@ -219,7 +229,7 @@ func (c Config) Info() Info {
 		BitrateKbps:    c.BitrateMbps * 1000,
 		Audio:          c.Audio,
 		AudioDevice:    c.AudioDevice,
-		Transport:      "hls",
+		Transport:      c.Transport,
 		Path:           "/file/screenshare.m3u8",
 		SegmentSeconds: c.SegmentSeconds,
 		Hls:            c.Hls,

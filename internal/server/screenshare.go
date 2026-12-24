@@ -54,6 +54,11 @@ func mountScreenshare(mux *http.ServeMux) {
 		return
 	}
 
+	if screenInfo.Transport == "webrtc" {
+		// WebRTC mode does not serve an HLS playlist or segments.
+		return
+	}
+
 	playlist := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// ffmpeg writes absolute segment URLs via -hls_base_url.
 		http.ServeFile(w, r, filepath.Join(screenDir, screenshare.PlaylistName))

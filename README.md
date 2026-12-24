@@ -42,6 +42,8 @@ Usage of avrp:
         window title to capture when --screen-source=window
   -screen-audio-device string
         DirectShow audio loopback device for screenshare
+  -screen-transport string
+        screenshare transport: hls or webrtc (default "hls")
   -update
         checks & downloads the latest version(commit) of 'aframe-vr-player'
 ```
@@ -98,11 +100,11 @@ Latency is controlled by `--screen-latency` (fixed at startup):
 
 The player must include HLS support (`libs/hls/hls.min.js` and the `hls.js` hook in `main/components/VideoState.js`). The installed `dist` is already patched, but running `--update` will replace it with the published player; publish those player changes to the fork to keep screensharing after updates.
 
-### Realtime upload (WebRTC)
+### WebRTC transport mode
 
-The server can also stream video over WebRTC through the same capture path. This is a server-side signaling scaffold: it exposes `GET /screen/webrtc/offer`, `POST /screen/webrtc/answer`, and `GET /screen/webrtc/ice_servers`, and it accepts a browser answer back to the server so the two peers can connect. The SDP offer, ICE servers, and one-way video pipeline are not yet wired into ffmpeg or a media source, so no live WebRTC stream is produced yet.
+Screensharing can use a WebRTC signaling path instead of HLS. Start with `--screen-transport webrtc` (default is `hls`). In this mode the server exposes `GET /screen/webrtc/offer`, `POST /screen/webrtc/answer`, and `GET /screen/webrtc/ice_servers`, and accepts a browser answer back so the two peers can connect. The SDP offer and ICE servers are provided through those endpoints; the media pipeline is still a signaling scaffold.
 
-Use this path when you want the client to choose the ICE/STUN setup and when you plan to pass a live media source into an RTCPeerConnection instead of HLS. The playlist and segment serving are unchanged, so HLS screensharing still works while you add the WebRTC media path.
+Use this mode when you want the client to choose the ICE/STUN setup. HLS screensharing remains available with `--screen-transport hls`.
 # installation
 ## go cli
 ```sh
