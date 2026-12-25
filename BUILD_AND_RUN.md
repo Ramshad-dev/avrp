@@ -78,7 +78,7 @@ Copy only `avrp.exe` to the target machine. The target does not need Go, ffmpeg,
 - `-u` fetches the latest commit from `Ramshad-dev/aframe-vr-player` into `%USERPROFILE%\.avrp\dist`.
 - It prints the commit details and waits for **Enter** before downloading.
 - If `%USERPROFILE%\.avrp\dist` is missing, the first normal run performs the same update automatically.
-- `-d` must point to the folder you want to browse. If omitted, `avrp` prompts for a path.
+- `-d` must point to the folder you want to browse. If omitted or invalid, `avrp` serves the current working directory without prompting.
 
 Open the URL printed by the server, for example:
 
@@ -108,7 +108,7 @@ Do not use `go run .` when you need to reach the server from a phone or headset:
 
 | Flag | Meaning |
 | --- | --- |
-| `-d "C:\Videos"` | Folder to serve. Prompts if omitted or invalid. |
+| `-d "C:\Videos"` | Folder to serve. Defaults to the current directory if omitted or invalid. |
 | `-p 5000` | HTTPS port. Default `5000`. |
 | `-u` | Download the latest player commit, then exit. |
 | `-u -sha <full-sha>` | Download a specific player commit. |
@@ -161,7 +161,7 @@ On startup `avrp` prints every `Server listening on:` URL and automatically open
 Use the `/admin` panel to toggle settings while `avrp` is running:
 
 - **Server options:** change the served video directory or HTTPS port (the listener restarts in place), or shut down `avrp`.
-- **Screenshare:** turn capture on/off, switch `hls` / `webrtc`, pick preset, latency, source (desktop/window), window title and audio device, override size/FPS/bitrate/segment seconds, apply or stop.
+- **Screenshare:** turn capture on/off, switch `hls` / `webrtc`, pick preset (`low`, `medium`, `high`, `ultra`, or `custom`), latency, source (desktop/window), window title and audio device, override size/FPS/bitrate/segment seconds, apply or stop. Choosing a named preset fills width/height/FPS/bitrate with its defaults; choose `custom` (or edit any parameter) to apply your exact values.
 
 The admin page shows QR codes (and clickable links) for both the player (`/`) and admin (`/admin`) at **every** listening address, e.g. `https://192.168.1.4:5000`, `https://192.168.137.1:5000`, `https://127.0.0.1:5000`. Scan whichever one matches the device's network. `GET /qr.png?url=<full-url>` serves the QR PNG; `?target=player|admin` is kept for the primary LAN IP.
 
@@ -261,7 +261,6 @@ Expected: build and vet succeed; `internal/cache` tests pass.
 | Port already in use | Use `-p 5055` (or another free port). |
 | ffmpeg prompt every run | Run `-ffmpeg` once, install ffmpeg on `PATH`, or use `-nt`. |
 | No thumbnails / 503 from `/thumb/` | ffmpeg is unavailable or thumbnails are disabled. Check the console output. |
-| `avrp` asks for a path | `-d` was omitted or points to something that does not exist. |
 | `-u` says "Already on the latest version" | The installed `VERSION` matches the fork's latest commit. Use `-sha` to force a specific commit. |
 | LAN URL only works on the local PC | `go run .` binds to `127.0.0.1`; build and run `avrp.exe` instead. |
 | SmartScreen blocks the exe | Unsigned binary: choose **More info > Run anyway**, or sign it for distribution. |

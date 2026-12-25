@@ -1,13 +1,10 @@
 package main
 
 import (
-	"bufio"
-	"errors"
 	"flag"
-	"fmt"
-	"io/fs"
 	"log"
 	"os"
+	"path/filepath"
 
 	"github.com/mysterion/avrp/internal/dist"
 	"github.com/mysterion/avrp/internal/screenshare"
@@ -17,26 +14,8 @@ import (
 )
 
 func isPathValid(path string) bool {
-	_, err := os.Stat(path)
-	return !errors.Is(err, fs.ErrNotExist)
-}
-
-func getUserInput(prompt string) string {
-	fmt.Println(prompt + ": ")
-	scanner := bufio.NewScanner(os.Stdin)
-	scanner.Scan()
-	return scanner.Text()
-}
-
-func askForPath() string {
-	for {
-		path := getUserInput("Please enter path to serve")
-		if isPathValid(path) {
-			return path
-		} else {
-			fmt.Println("Invalid Path")
-		}
-	}
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
 
 func main() {
@@ -66,14 +45,14 @@ func main() {
 	flag.BoolVar(&utils.DEV, "dev", false, "starts in dev mode, serves 'index.html' from current directory")
 	flag.BoolVar(&update, "u", false, "checks & downloads the latest version(commit) of 'aframe-vr-player'")
 	flag.StringVar(&sha, "sha", "latest", "Optional - download a specific commit of aframe-vr-player")
-	flag.StringVar(&servDir, "d", "", "path to video files")
+	flag.StringVar(&servDir, "d", "", "path to video files (default: current directory)")
 	flag.BoolVar(&reset, "reset", false, "removes all configs, thumbnails & 'aframe-vr-player' files")
 	flag.IntVar(&port, "p", 5000, "port to serve on")
 	flag.BoolVar(&getFfmpeg, "ffmpeg", false, "downloads ffmpeg")
 	flag.BoolVar(&noThumb, "nt", false, "disable thumbnail generation for current session")
 	flag.BoolVar(&toggleThumb, "tt", false, "toggles disable/enable thumbnail generation")
 	flag.BoolVar(&screenShare, "ss", false, "captures the Windows desktop and exposes it as a video source")
-	flag.StringVar(&screenPreset, "ss-p", "medium", "screenshare preset: low, medium, high or ultra")
+	flag.StringVar(&screenPreset, "ss-p", "medium", "screenshare preset: low, medium, high, ultra or custom (default medium)")
 	flag.StringVar(&screenLatency, "ss-l", "low", "screenshare latency mode: low, balanced or stable")
 	flag.IntVar(&screenSegmentSeconds, "ss-seg", 0, "screenshare HLS segment length in seconds (1-5, overrides latency mode)")
 	flag.IntVar(&screenWidth, "ss-w", 0, "screenshare capture width (overrides preset)")
@@ -131,12 +110,12 @@ func main() {
 		dist.Update("latest")
 	}
 
-	if len(servDir) == 0 {
-		servDir = askForPath()
-	} else {
-		if !isPathValid(servDir) {
-			servDir = askForPath()
-		}
+	if !isPathValid(servDir) {
+		servDir = "."
+	}
+	if abs, err := filepath.Abs(servDir); err == nil {
+		servDir = abs
+		log.Printf("Serving directory: %s", servDir)
 	}
 
 	server.Init(servDir)

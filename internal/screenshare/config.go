@@ -82,6 +82,8 @@ var presets = map[string]preset{
 	"medium": {width: 1280, height: 720, fps: 30, bps: 5},
 	"high":   {width: 1920, height: 1080, fps: 30, bps: 8},
 	"ultra":  {width: 1920, height: 1080, fps: 60, bps: 16},
+	// custom starts from medium defaults and uses explicit overrides from the UI/CLI.
+	"custom": {width: 1280, height: 720, fps: 30, bps: 5},
 }
 
 type latencyMode struct {
@@ -108,7 +110,25 @@ var latencyModes = map[string]latencyMode{
 
 // PresetNames returns the supported preset names in a stable order.
 func PresetNames() []string {
-	return []string{"low", "medium", "high", "ultra"}
+	return []string{"low", "medium", "high", "ultra", "custom"}
+}
+
+// PresetValues returns the default capture parameters for a preset.
+func PresetValues(name string) (width, height, fps, bitrateMbps int, ok bool) {
+	p, ok := presets[strings.ToLower(strings.TrimSpace(name))]
+	if !ok {
+		return 0, 0, 0, 0, false
+	}
+	return p.width, p.height, p.fps, p.bps, true
+}
+
+// LatencySegmentSeconds returns the default HLS segment length for a latency mode.
+func LatencySegmentSeconds(name string) (int, bool) {
+	lm, ok := latencyModes[strings.ToLower(strings.TrimSpace(name))]
+	if !ok {
+		return 0, false
+	}
+	return lm.segmentSeconds, true
 }
 
 // LatencyNames returns the supported latency mode names in a stable order.

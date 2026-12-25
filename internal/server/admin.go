@@ -13,40 +13,66 @@ import (
 	"github.com/mysterion/avrp/internal/utils"
 )
 
+type presetValues struct {
+	Width       int `json:"width"`
+	Height      int `json:"height"`
+	FPS         int `json:"fps"`
+	BitrateMbps int `json:"bitrateMbps"`
+}
+
 type adminState struct {
-	ServDir       string              `json:"servDir"`
-	Port          int                 `json:"port"`
-	PlayerURL     string              `json:"playerUrl"`
-	AdminURL      string              `json:"adminUrl"`
-	Urls          []string            `json:"urls"`
-	Screenshare   screenshare.Info    `json:"screenshare"`
-	Options       screenshare.Options `json:"options"`
-	Presets       []string            `json:"presets"`
-	Latencies     []string            `json:"latencies"`
-	Transports    []string            `json:"transports"`
-	Sources       []string            `json:"sources"`
-	AudioDevices  []string            `json:"audioDevices"`
-	ThumbDisabled bool                `json:"thumbDisabled"`
+	ServDir         string                  `json:"servDir"`
+	Port            int                     `json:"port"`
+	PlayerURL       string                  `json:"playerUrl"`
+	AdminURL        string                  `json:"adminUrl"`
+	Urls            []string                `json:"urls"`
+	Screenshare     screenshare.Info        `json:"screenshare"`
+	Options         screenshare.Options     `json:"options"`
+	Presets         []string                `json:"presets"`
+	PresetDefaults  map[string]presetValues `json:"presetDefaults"`
+	Latencies       []string                `json:"latencies"`
+	LatencyDefaults map[string]int          `json:"latencyDefaults"`
+	Transports      []string                `json:"transports"`
+	Sources         []string                `json:"sources"`
+	AudioDevices    []string                `json:"audioDevices"`
+	ThumbDisabled   bool                    `json:"thumbDisabled"`
 }
 
 func currentAdminState(ffmpeg string, audioDevices []string) adminState {
 	info, opts := ScreenshareState()
 	_, err := os.Stat(utils.ThumbDisabledFile)
 	thumbDisabled := err == nil
+
+	presetDefaults := make(map[string]presetValues)
+	for _, name := range screenshare.PresetNames() {
+		w, h, fps, bps, ok := screenshare.PresetValues(name)
+		if ok {
+			presetDefaults[name] = presetValues{Width: w, Height: h, FPS: fps, BitrateMbps: bps}
+		}
+	}
+	latencyDefaults := make(map[string]int)
+	for _, name := range screenshare.LatencyNames() {
+		if secs, ok := screenshare.LatencySegmentSeconds(name); ok {
+			latencyDefaults[name] = secs
+		}
+	}
+
 	return adminState{
-		ServDir:       ServDir(),
-		Port:          Port(),
-		PlayerURL:     ServiceURL(""),
-		AdminURL:      ServiceURL("admin"),
-		Urls:          ListeningURLs(),
-		Screenshare:   info,
-		Options:       opts,
-		Presets:       screenshare.PresetNames(),
-		Latencies:     screenshare.LatencyNames(),
-		Transports:    []string{"hls", "webrtc"},
-		Sources:       []string{"desktop", "window"},
-		AudioDevices:  audioDevices,
-		ThumbDisabled: thumbDisabled,
+		ServDir:         ServDir(),
+		Port:            Port(),
+		PlayerURL:       ServiceURL(""),
+		AdminURL:        ServiceURL("admin"),
+		Urls:            ListeningURLs(),
+		Screenshare:     info,
+		Options:         opts,
+		Presets:         screenshare.PresetNames(),
+		PresetDefaults:  presetDefaults,
+		Latencies:       screenshare.LatencyNames(),
+		LatencyDefaults: latencyDefaults,
+		Transports:      []string{"hls", "webrtc"},
+		Sources:         []string{"desktop", "window"},
+		AudioDevices:    audioDevices,
+		ThumbDisabled:   thumbDisabled,
 	}
 }
 
@@ -249,7 +275,7 @@ button:disabled { opacity:.5; cursor:default }
   <div class="row">
     <div class="field"><label for="enabled">Enabled</label><select id="enabled"><option value="false">Off</option><option value="true">On</option></select></div>
     <div class="field"><label for="transport">Transport</label><select id="transport"><option value="hls">HLS (resilient)</option><option value="webrtc">WebRTC (low latency)</option></select></div>
-    <div class="field"><label for="preset">Preset</label><select id="preset"></select></div>
+    <div class="field"><label for="preset">Preset (custom = edit parameters)</label><select id="preset"></select></div>
   </div>
   <div class="row">
     <div class="field"><label for="source">Source</label><select id="source"><option value="desktop">Desktop</option><option value="window">Window</option></select></div>
@@ -261,8 +287,8 @@ button:disabled { opacity:.5; cursor:default }
     <div class="field"><label for="height">Height</label><input id="height" type="number" min="240" max="2160"></div>
     <div class="field"><label for="fps">FPS</label><input id="fps" type="number" min="1" max="60"></div>
     <div class="field"><label for="bitrate">Bitrate (Mbps)</label><input id="bitrate" type="number" min="1" max="50"></div>
-    <div class="field"><label for="latency">HLS latency</label><select id="latency"><option value="low">low</option><option value="medium">medium</option><option value="high">high</option></select></div>
-    <div class="field"><label for="segmentSeconds">Segment seconds</label><input id="segmentSeconds" type="number" min="1" max="10"></div>
+    <div class="field"><label for="latency">HLS latency</label><select id="latency"></select></div>
+    <div class="field"><label for="segmentSeconds">Segment seconds</label><input id="segmentSeconds" type="number" min="1" max="5"></div>
   </div>
   <div class="actions">
     <button id="applyScreenshare">Apply screenshare</button>
@@ -275,8 +301,8 @@ button:disabled { opacity:.5; cursor:default }
 const $ = id => document.getElementById(id);
 const setMsg = (text, ok) => { const m = $('msg'); m.textContent = text; m.className = 'msg ' + (ok ? 'ok' : 'err'); };
 const num = (el, fallback) => { const v = parseInt(el.value, 10); return Number.isFinite(v) ? v : fallback; };
-const presetDefaults = { low:[960,540,15,2], medium:[1280,720,30,5], high:[1920,1080,30,8], ultra:[1920,1080,60,16] };
 let state = null;
+const paramFields = ['width', 'height', 'fps', 'bitrate'];
 
 function fillSelect(el, values, selected) {
   el.innerHTML = '';
@@ -288,13 +314,28 @@ function fillSelect(el, values, selected) {
   }
 }
 
+function ipSortKey(urlStr) {
+  const host = new URL(urlStr).hostname;
+  if (host === '127.0.0.1') return [999, 999, 999, 999];
+  return host.split('.').map(n => parseInt(n, 10) || 0);
+}
+
+function compareUrls(a, b) {
+  const ka = ipSortKey(a), kb = ipSortKey(b);
+  for (let i = 0; i < 4; i++) {
+    if (ka[i] !== kb[i]) return ka[i] - kb[i];
+  }
+  return a.localeCompare(b);
+}
+
 function renderQRs(s) {
   const grid = $('qrGrid');
   grid.innerHTML = '';
-  const bases = (s.urls && s.urls.length) ? s.urls : [s.playerUrl.replace(/\/$/, '')];
+  const bases = (s.urls && s.urls.length) ? s.urls.slice() : [s.playerUrl.replace(/\/$/, '')];
+  bases.sort(compareUrls);
   const stamp = Date.now();
-  for (const base of bases) {
-    for (const [label, path] of [['Player', '/'], ['Admin', '/admin']]) {
+  for (const [label, path] of [['Player', '/'], ['Admin', '/admin']]) {
+    for (const base of bases) {
       const full = base.replace(/\/$/, '') + path;
       const card = document.createElement('div');
       card.className = 'qr-card';
@@ -319,22 +360,27 @@ function render(s) {
   renderQRs(s);
   const o = s.options;
   const active = s.screenshare;
-  const preset = o.preset || active.preset || s.presets[0];
-  const def = presetDefaults[preset] || presetDefaults.medium;
+  const defaults = s.presetDefaults || {};
+  const latDefaults = s.latencyDefaults || {};
+  const latency = o.latency || active.latencyMode || 'low';
+  const applied = o.preset || active.preset || s.presets[0];
+  const hasOverride = !!(o.width || o.height || o.fps || o.bitrateMbps);
+  const preset = (applied === 'custom' || hasOverride) ? 'custom' : applied;
+  const def = defaults[preset] || defaults.medium || { width:1280, height:720, fps:30, bitrateMbps:5 };
   fillSelect($('preset'), s.presets, preset);
   fillSelect($('transport'), s.transports, o.transport || active.transport || 'hls');
-  fillSelect($('latency'), s.latencies, o.latency || active.latencyMode || 'low');
+  fillSelect($('latency'), s.latencies, latency);
   const devs = ['', ...(s.audioDevices || [])];
   const curDev = o.audioDevice || active.audioDevice || '';
   fillSelect($('audioDevice'), devs, devs.includes(curDev) ? curDev : '');
   $('enabled').value = active.enabled ? 'true' : 'false';
   $('source').value = o.source || active.source || 'desktop';
   $('window').value = o.window || '';
-  $('width').value = o.width || active.width || def[0];
-  $('height').value = o.height || active.height || def[1];
-  $('fps').value = o.fps || active.fps || def[2];
-  $('bitrate').value = o.bitrateMbps || (active.bitrateKbps / 1000) || def[3];
-  $('segmentSeconds').value = o.segmentSeconds || active.segmentSeconds || 2;
+  $('width').value = o.width || active.width || def.width;
+  $('height').value = o.height || active.height || def.height;
+  $('fps').value = o.fps || active.fps || def.fps;
+  $('bitrate').value = o.bitrateMbps || (active.bitrateKbps / 1000) || def.bitrateMbps;
+  $('segmentSeconds').value = o.segmentSeconds || active.segmentSeconds || latDefaults[latency] || 2;
   const b = $('ssBadge');
   b.textContent = active.enabled ? ('on · ' + active.transport) : 'off';
   b.className = 'badge' + (active.enabled ? '' : ' off');
@@ -365,17 +411,43 @@ $('saveServer').onclick = async () => {
   } catch (e) { setMsg(e.message, false); }
 };
 
+$('preset').onchange = () => {
+  const d = state && state.presetDefaults && state.presetDefaults[$('preset').value];
+  if (d && $('preset').value !== 'custom') {
+    $('width').value = d.width;
+    $('height').value = d.height;
+    $('fps').value = d.fps;
+    $('bitrate').value = d.bitrateMbps;
+  }
+};
+
+for (const id of paramFields) {
+  $(id).addEventListener('input', () => {
+    if ($('preset').value !== 'custom') $('preset').value = 'custom';
+  });
+}
+
+$('latency').onchange = () => {
+  const secs = state && state.latencyDefaults && state.latencyDefaults[$('latency').value];
+  if (secs) $('segmentSeconds').value = secs;
+};
+
 $('applyScreenshare').onclick = async () => {
+  const preset = $('preset').value;
+  const custom = preset === 'custom';
+  const latency = $('latency').value;
+  const seg = num($('segmentSeconds'), 0);
+  const latencySeg = (state && state.latencyDefaults && state.latencyDefaults[latency]) || 0;
   const opts = {
     enabled: $('enabled').value === 'true',
     transport: $('transport').value,
-    preset: $('preset').value,
-    latency: $('latency').value,
-    segmentSeconds: num($('segmentSeconds'), 2),
-    width: num($('width'), 1280),
-    height: num($('height'), 720),
-    fps: num($('fps'), 30),
-    bitrateMbps: num($('bitrate'), 5),
+    preset,
+    latency,
+    segmentSeconds: seg === latencySeg ? 0 : seg,
+    width: custom ? num($('width'), 0) : 0,
+    height: custom ? num($('height'), 0) : 0,
+    fps: custom ? num($('fps'), 0) : 0,
+    bitrateMbps: custom ? num($('bitrate'), 0) : 0,
     source: $('source').value,
     window: $('window').value.trim(),
     audioDevice: $('audioDevice').value

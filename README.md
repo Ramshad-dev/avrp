@@ -7,7 +7,7 @@ Usage of avrp:
   -dev
         starts in dev mode, serves 'index.html' from current directory
   -d string
-        path to video files
+        path to video files (default: current directory)
   -ffmpeg
         downloads ffmpeg
   -nt
@@ -23,7 +23,7 @@ Usage of avrp:
   -ss
         captures the Windows desktop and exposes it as a video source
   -ss-p string
-        screenshare preset: low, medium, high or ultra (default "medium")
+        screenshare preset: low, medium, high, ultra or custom (default medium)
   -ss-l string
         screenshare latency mode: low, balanced or stable (default "low")
   -ss-seg int
@@ -95,7 +95,7 @@ The HTTP endpoints behind the UI are `GET /admin/state`, `POST /admin/settings`,
 
 `-ss` captures the Windows desktop with ffmpeg, encodes H.264/AAC, and serves an HLS playlist as a synthetic `screenshare.m3u8` entry in the player's file browser. Capture settings can be set at startup with `-ss-*` flags or toggled live from `/admin`. If no DirectShow loopback device is found, capture falls back to video-only.
 
-Presets: `low` (960x540@15), `medium` (1280x720@30), `high` (1920x1080@30), `ultra` (1920x1080@60). Individual `-ss-*` flags override the preset. System audio requires a virtual audio device such as `virtual-audio-capturer` or VB-Audio Cable; use `-ss-audio` to pick one explicitly.
+Presets: `low` (960x540@15), `medium` (1280x720@30), `high` (1920x1080@30), `ultra` (1920x1080@60), and `custom` (starts from `medium` and lets you set width, height, FPS and bitrate yourself). In `/admin`, choosing a preset fills the editable fields with its defaults; selecting `custom` (or editing a parameter) uses your exact values. On the CLI, use `-ss-p custom -ss-w ... -ss-h ... -ss-fps ... -ss-br ...`, or pass individual `-ss-*` overrides with any preset. System audio requires a virtual audio device such as `virtual-audio-capturer` or VB-Audio Cable; use `-ss-audio` to pick one explicitly.
 
 Latency is controlled by `-ss-l` (or the `/admin` UI):
 
