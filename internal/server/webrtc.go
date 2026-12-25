@@ -3,22 +3,26 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/mysterion/avrp/internal/screenshare"
 )
 
 // WebRTCOfferHandler serves a JSON offer that the caller can pass to RTCPeerConnection
 // to establish a one-way WebRTC video pipeline from the server to the browser.
-//
-// This endpoint is the server side only. The camera/src and ICE servers must be
-// supplied by the client code that builds the RTCPeerConnection.
 func WebRTCOfferHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	if !screenInfo.Enabled || screenDir == "" {
-		w.WriteHeader(http.StatusServiceUnavailable)
+	if !screenInfo.Enabled || screenInfo.Transport != "webrtc" {
+		http.Error(w, "webrtc screenshare is not enabled", http.StatusServiceUnavailable)
+		return
+	}
+
+	sdp := screenshare.WebRTCOfferText()
+	if strings.TrimSpace(sdp) == "" {
+		http.Error(w, "webrtc offer not ready", http.StatusServiceUnavailable)
 		return
 	}
 
@@ -27,7 +31,7 @@ func WebRTCOfferHandler(w http.ResponseWriter, r *http.Request) {
 		Sdp     string `json:"sdp"`
 	}{
 		SdpType: "offer",
-		Sdp:     screenshare.WebRTCOfferText(),
+		Sdp:     sdp,
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -44,8 +48,8 @@ func WebRTCAnswerHandler(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	if !screenInfo.Enabled || screenDir == "" {
-		w.WriteHeader(http.StatusServiceUnavailable)
+	if !screenInfo.Enabled || screenInfo.Transport != "webrtc" {
+		http.Error(w, "webrtc screenshare is not enabled", http.StatusServiceUnavailable)
 		return
 	}
 

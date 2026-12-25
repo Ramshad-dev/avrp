@@ -102,9 +102,17 @@ The player must include HLS support (`libs/hls/hls.min.js` and the `hls.js` hook
 
 ### WebRTC transport mode
 
-Screensharing can be switched to a WebRTC signaling path with `-ss-t webrtc` (default is `hls`). In this mode the server exposes `GET /screen/webrtc/offer`, `POST /screen/webrtc/answer`, and `GET /screen/webrtc/ice_servers`, and accepts a browser answer.
+Screensharing can use a real WebRTC media path instead of HLS:
 
-**Status (recheck):** this is currently a signaling scaffold, not a working end-to-end media path. `avrp` creates a WebRTC state but does not start an ffmpeg/WebRTC media pipeline or produce a real SDP offer (it serves a placeholder offer text), and the answer is stored but not consumed. On the player side (`aframe-vr-player/main/web/webrtc.js`) the client expects a real offer/ICE and assigns incoming tracks to `video.srcObject`, but there is no screenshare start flow wired to that transport (the WebRTC button only reopens a previously stored URL). Use HLS (`-ss-t hls`) for working screensharing.
+```sh
+avrp -d "C:\Users\User\Video\" -ss -ss-t webrtc
+```
+
+`avrp` uses `pion/webrtc` to generate a real SDP offer with ICE candidates and forwards ffmpeg's RTP stream (H.264 video, plus Opus audio when a DirectShow loopback device is found) to the browser. In this mode the server exposes `GET /screen/webrtc/offer`, `POST /screen/webrtc/answer`, and `GET /screen/webrtc/ice_servers`. Each offer request can create a fresh peer connection so reconnecting after a reload works. The HLS synthetic `screenshare.m3u8` entry is not listed when `-ss-t webrtc` is active.
+
+In the player, tap the **WebRTC** button on the control bar to start playback; tapping it again requests a fresh offer. The player needs the matching `aframe-vr-player` changes (`main/main.js`, `main/web/webrtc.js`, `main/components/VideoState.js`, `main/components/buttons/btnWebRtcLink.js`) for this flow.
+
+WebRTC gives lower latency than HLS (~100-300 ms on LAN) but is less tolerant of weak Wi-Fi. Use `-ss-t hls` for the more resilient HLS transport.
 
 # installation
 ## go cli
