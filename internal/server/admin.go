@@ -1,0 +1,387 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/mysterion/avrp/internal/screenshare"
+	"github.com/mysterion/avrp/internal/utils"
+)
+
+type adminState struct {
+	ServDir       string              `json:"servDir"`
+	Port          int                 `json:"port"`
+	PlayerURL     string              `json:"playerUrl"`
+	AdminURL      string              `json:"adminUrl"`
+	Screenshare   screenshare.Info    `json:"screenshare"`
+	Options       screenshare.Options `json:"options"`
+	Presets       []string            `json:"presets"`
+	Latencies     []string            `json:"latencies"`
+	Transports    []string            `json:"transports"`
+	Sources       []string            `json:"sources"`
+	AudioDevices  []string            `json:"audioDevices"`
+	ThumbDisabled bool                `json:"thumbDisabled"`
+}
+
+func currentAdminState(ffmpeg string, audioDevices []string) adminState {
+	info, opts := ScreenshareState()
+	_, err := os.Stat(utils.ThumbDisabledFile)
+	thumbDisabled := err == nil
+	return adminState{
+		ServDir:       ServDir(),
+		Port:          Port(),
+		PlayerURL:     ServiceURL(""),
+		AdminURL:      ServiceURL("admin"),
+		Screenshare:   info,
+		Options:       opts,
+		Presets:       screenshare.PresetNames(),
+		Latencies:     screenshare.LatencyNames(),
+		Transports:    []string{"hls", "webrtc"},
+		Sources:       []string{"desktop", "window"},
+		AudioDevices:  audioDevices,
+		ThumbDisabled: thumbDisabled,
+	}
+}
+
+func listAudioDevices(ffmpeg string) []string {
+	if ffmpeg == "" {
+		return nil
+	}
+	return screenshare.ListDshowAudioDevices(ffmpeg)
+}
+
+func registerAdmin(mux *http.ServeMux) {
+	mux.HandleFunc("/admin", adminPageHandler)
+	mux.HandleFunc("/admin/state", adminStateHandler)
+	mux.HandleFunc("/admin/settings", adminSettingsHandler)
+	mux.HandleFunc("/admin/screenshare", adminScreenshareHandler)
+	mux.HandleFunc("/admin/action", adminActionHandler)
+}
+
+func adminPageHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write([]byte(adminHTML))
+}
+
+func adminStateHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	ffmpeg, _ := screenshare.FindFFmpeg()
+	state := currentAdminState(ffmpeg, listAudioDevices(ffmpeg))
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(state)
+}
+
+type serverSettingsRequest struct {
+	ServDir string `json:"servDir"`
+	Port    int    `json:"port"`
+}
+
+func adminSettingsHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var req serverSettingsRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		return
+	}
+
+	if req.Port < 0 || req.Port > 65535 {
+		http.Error(w, "invalid port (valid: 1-65535)", http.StatusBadRequest)
+		return
+	}
+	portChanged := req.Port != 0 && req.Port != Port()
+
+	if req.ServDir != "" && req.ServDir != ServDir() {
+		abs, err := filepath.Abs(req.ServDir)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		info, err := os.Stat(abs)
+		if err != nil || !info.IsDir() {
+			http.Error(w, "servDir must be an existing directory", http.StatusBadRequest)
+			return
+		}
+		Init(abs)
+	}
+
+	if portChanged {
+		SetPort(req.Port)
+	}
+
+	ffmpeg, _ := screenshare.FindFFmpeg()
+	state := currentAdminState(ffmpeg, listAudioDevices(ffmpeg))
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(state)
+
+	if portChanged {
+		// Restart after flushing this response so the client gets a clean reply.
+		go func() {
+			if err := RequestRestart(req.Port); err != nil {
+				log.Printf("admin: restart on port %d failed: %v", req.Port, err)
+			}
+		}()
+	}
+}
+
+func adminScreenshareHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var opts screenshare.Options
+	if err := json.NewDecoder(r.Body).Decode(&opts); err != nil {
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		return
+	}
+	if err := ApplyScreenshare(opts); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+type adminActionRequest struct {
+	Action string `json:"action"`
+}
+
+func adminActionHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var req adminActionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		return
+	}
+	switch strings.ToLower(strings.TrimSpace(req.Action)) {
+	case "stop-screenshare":
+		StopScreenshare()
+	case "shutdown":
+		RequestShutdown()
+	case "reload-qr":
+		// Client just re-fetches state/QR.
+	default:
+		http.Error(w, fmt.Sprintf("unknown action %q", req.Action), http.StatusBadRequest)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+const adminHTML = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>avrp settings</title>
+<style>
+:root { color-scheme: dark; --bg:#101418; --panel:#182028; --line:#2b3744; --txt:#e8eef5; --muted:#9aabbd; --accent:#4f9cf9; --danger:#e26d6d; }
+* { box-sizing:border-box }
+body { margin:0; font:15px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--txt); padding:20px }
+main { max-width:760px; margin:0 auto }
+h1 { margin:0 0 4px; font-size:24px }
+h2 { margin:0 0 14px; font-size:17px; border-bottom:1px solid var(--line); padding-bottom:8px }
+.sub { color:var(--muted); margin:0 0 20px }
+.card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px 20px; margin:0 0 18px }
+.row { display:flex; gap:12px; align-items:flex-start; flex-wrap:wrap }
+.field { flex:1 1 200px; display:flex; flex-direction:column; gap:5px; margin-bottom:12px }
+label { color:var(--muted); font-size:13px }
+input, select, button { font:inherit; color:var(--txt); background:#202b36; border:1px solid var(--line); border-radius:8px; padding:9px 11px }
+input:focus, select:focus { outline:2px solid var(--accent); outline-offset:0 }
+button { cursor:pointer; background:var(--accent); border-color:var(--accent); color:#08111c; font-weight:600 }
+button.secondary { background:#25323f; border-color:var(--line); color:var(--txt) }
+button.danger { background:var(--danger); border-color:var(--danger); color:#1c0707 }
+button:disabled { opacity:.5; cursor:default }
+.actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:6px }
+.qr { display:flex; gap:18px; align-items:center; flex-wrap:wrap }
+.qr img { width:160px; height:160px; background:#fff; border-radius:8px; border:6px solid #fff }
+.qr a { color:var(--accent) }
+.msg { margin-top:12px; min-height:20px; font-size:13px }
+.msg.ok { color:#6fd39b }
+.msg.err { color:var(--danger) }
+.badge { display:inline-block; padding:3px 8px; border-radius:999px; font-size:12px; background:#263746; color:#8fd3ff }
+.badge.off { background:#2b2f34; color:var(--muted) }
+</style>
+</head>
+<body>
+<main>
+<h1>avrp settings</h1>
+<p class="sub">Toggle server options and live screensharing without restarting.</p>
+
+<div class="card">
+  <h2>Service &amp; QR codes</h2>
+  <div class="qr">
+    <div><img id="qrPlayer" alt="Player QR code"><div><a id="playerUrl" href="#" target="_blank"></a></div></div>
+    <div><img id="qrAdmin" alt="Admin QR code"><div><a id="adminUrl" href="#" target="_blank"></a></div></div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Server options</h2>
+  <div class="field"><label for="servDir">Served directory</label><input id="servDir" type="text" placeholder="C:\Videos"></div>
+  <div class="field"><label for="port">HTTPS port</label><input id="port" type="number" min="1" max="65535"></div>
+  <div class="actions">
+    <button id="saveServer">Save server options</button>
+    <button id="shutdown" class="danger">Shut down avrp</button>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Screenshare <span id="ssBadge" class="badge off">off</span></h2>
+  <div class="row">
+    <div class="field"><label for="enabled">Enabled</label><select id="enabled"><option value="false">Off</option><option value="true">On</option></select></div>
+    <div class="field"><label for="transport">Transport</label><select id="transport"><option value="hls">HLS (resilient)</option><option value="webrtc">WebRTC (low latency)</option></select></div>
+    <div class="field"><label for="preset">Preset</label><select id="preset"></select></div>
+  </div>
+  <div class="row">
+    <div class="field"><label for="source">Source</label><select id="source"><option value="desktop">Desktop</option><option value="window">Window</option></select></div>
+    <div class="field"><label for="window">Window title</label><input id="window" type="text" placeholder="Title substring"></div>
+    <div class="field"><label for="audioDevice">Audio device</label><select id="audioDevice"></select></div>
+  </div>
+  <div class="row">
+    <div class="field"><label for="width">Width</label><input id="width" type="number" min="320" max="3840"></div>
+    <div class="field"><label for="height">Height</label><input id="height" type="number" min="240" max="2160"></div>
+    <div class="field"><label for="fps">FPS</label><input id="fps" type="number" min="1" max="60"></div>
+    <div class="field"><label for="bitrate">Bitrate (Mbps)</label><input id="bitrate" type="number" min="1" max="50"></div>
+    <div class="field"><label for="latency">HLS latency</label><select id="latency"><option value="low">low</option><option value="medium">medium</option><option value="high">high</option></select></div>
+    <div class="field"><label for="segmentSeconds">Segment seconds</label><input id="segmentSeconds" type="number" min="1" max="10"></div>
+  </div>
+  <div class="actions">
+    <button id="applyScreenshare">Apply screenshare</button>
+    <button id="stopScreenshare" class="secondary">Stop capture</button>
+  </div>
+  <div id="msg" class="msg"></div>
+</div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const setMsg = (text, ok) => { const m = $('msg'); m.textContent = text; m.className = 'msg ' + (ok ? 'ok' : 'err'); };
+const num = (el, fallback) => { const v = parseInt(el.value, 10); return Number.isFinite(v) ? v : fallback; };
+const presetDefaults = { low:[960,540,15,2], medium:[1280,720,30,5], high:[1920,1080,30,8], ultra:[1920,1080,60,16] };
+let state = null;
+
+function fillSelect(el, values, selected) {
+  el.innerHTML = '';
+  for (const v of values) {
+    const o = document.createElement('option');
+    o.value = v; o.textContent = v;
+    if (v === selected) o.selected = true;
+    el.appendChild(o);
+  }
+}
+
+function render(s) {
+  const portChanged = state && state.port !== s.port;
+  state = s;
+  $('servDir').value = s.servDir || '';
+  $('port').value = s.port || '';
+  $('playerUrl').textContent = s.playerUrl;
+  $('playerUrl').href = s.playerUrl;
+  $('adminUrl').textContent = s.adminUrl;
+  $('adminUrl').href = s.adminUrl;
+  $('qrPlayer').src = '/qr.png?target=player&t=' + Date.now();
+  $('qrAdmin').src = '/qr.png?target=admin&t=' + Date.now();
+  const o = s.options;
+  const active = s.screenshare;
+  const preset = o.preset || active.preset || s.presets[0];
+  const def = presetDefaults[preset] || presetDefaults.medium;
+  fillSelect($('preset'), s.presets, preset);
+  fillSelect($('transport'), s.transports, o.transport || active.transport || 'hls');
+  fillSelect($('latency'), s.latencies, o.latency || active.latencyMode || 'low');
+  const devs = ['', ...(s.audioDevices || [])];
+  const curDev = o.audioDevice || active.audioDevice || '';
+  fillSelect($('audioDevice'), devs, devs.includes(curDev) ? curDev : '');
+  $('enabled').value = active.enabled ? 'true' : 'false';
+  $('source').value = o.source || active.source || 'desktop';
+  $('window').value = o.window || '';
+  $('width').value = o.width || active.width || def[0];
+  $('height').value = o.height || active.height || def[1];
+  $('fps').value = o.fps || active.fps || def[2];
+  $('bitrate').value = o.bitrateMbps || (active.bitrateKbps / 1000) || def[3];
+  $('segmentSeconds').value = o.segmentSeconds || active.segmentSeconds || 2;
+  const b = $('ssBadge');
+  b.textContent = active.enabled ? ('on · ' + active.transport) : 'off';
+  b.className = 'badge' + (active.enabled ? '' : ' off');
+  if (portChanged) {
+    setMsg('Server restarted on port ' + s.port + ' — redirecting to ' + s.adminUrl, true);
+    setTimeout(() => { location.href = s.adminUrl; }, 1000);
+  }
+}
+
+async function load() {
+  const r = await fetch('/admin/state', { cache: 'no-store' });
+  if (!r.ok) throw new Error('state ' + r.status);
+  render(await r.json());
+}
+
+async function post(url, body) {
+  const r = await fetch(url, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body || {}) });
+  if (!r.ok) throw new Error((await r.text()) || ('HTTP ' + r.status));
+  return r;
+}
+
+$('saveServer').onclick = async () => {
+  try {
+    await post('/admin/settings', { servDir: $('servDir').value.trim(), port: num($('port'), 0) });
+    setMsg('Server options saved', true);
+    await load();
+  } catch (e) { setMsg(e.message, false); }
+};
+
+$('applyScreenshare').onclick = async () => {
+  const opts = {
+    enabled: $('enabled').value === 'true',
+    transport: $('transport').value,
+    preset: $('preset').value,
+    latency: $('latency').value,
+    segmentSeconds: num($('segmentSeconds'), 2),
+    width: num($('width'), 1280),
+    height: num($('height'), 720),
+    fps: num($('fps'), 30),
+    bitrateMbps: num($('bitrate'), 5),
+    source: $('source').value,
+    window: $('window').value.trim(),
+    audioDevice: $('audioDevice').value
+  };
+  try {
+    await post('/admin/screenshare', opts);
+    setMsg('Screenshare applied', true);
+    await load();
+  } catch (e) { setMsg(e.message, false); }
+};
+
+$('stopScreenshare').onclick = async () => {
+  try {
+    await post('/admin/action', { action: 'stop-screenshare' });
+    setMsg('Screenshare stopped', true);
+    await load();
+  } catch (e) { setMsg(e.message, false); }
+};
+
+$('shutdown').onclick = async () => {
+  if (!confirm('Shut down avrp?')) return;
+  try { await post('/admin/action', { action: 'shutdown' }); setMsg('Shutting down...', true); }
+  catch (e) { setMsg(e.message, false); }
+};
+
+load().then(() => setMsg('', true)).catch(e => setMsg(e.message, false));
+</script>
+</body>
+</html>`

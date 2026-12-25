@@ -15,7 +15,8 @@ func WebRTCOfferHandler(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	if !screenInfo.Enabled || screenInfo.Transport != "webrtc" {
+	info, _ := currentScreenshare()
+	if !info.Enabled || info.Transport != "webrtc" {
 		http.Error(w, "webrtc screenshare is not enabled", http.StatusServiceUnavailable)
 		return
 	}
@@ -41,14 +42,14 @@ func WebRTCOfferHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// WebRTCAnswerHandler accepts a JSON answer from the browser and returns a JSON
-// payload that confirms the answer was received.
+// WebRTCAnswerHandler accepts a JSON answer from the browser.
 func WebRTCAnswerHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	if !screenInfo.Enabled || screenInfo.Transport != "webrtc" {
+	info, _ := currentScreenshare()
+	if !info.Enabled || info.Transport != "webrtc" {
 		http.Error(w, "webrtc screenshare is not enabled", http.StatusServiceUnavailable)
 		return
 	}
@@ -71,13 +72,10 @@ func WebRTCAnswerHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// WebRTCIceServersHandler returns the ICE servers that the caller must pass to the
-// RTCPeerConnection. By default this is an empty list; pass the same ICE servers
-// to both peers in your client code.
+// WebRTCIceServersHandler returns the ICE servers for the active WebRTC session.
 func WebRTCIceServersHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.WriteHeader(http.StatusMethodNotAllowed)

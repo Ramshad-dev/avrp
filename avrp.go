@@ -139,8 +139,10 @@ func main() {
 		}
 	}
 
+	server.Init(servDir)
+
 	if screenShare {
-		cfg, err := screenshare.Build(screenshare.Options{
+		err := server.ApplyScreenshare(screenshare.Options{
 			Enabled:        true,
 			Transport:      screenTransport,
 			Preset:         screenPreset,
@@ -155,36 +157,10 @@ func main() {
 			AudioDevice:    screenAudioDevice,
 		})
 		if err != nil {
-			log.Fatalf("screenshare config: %v", err)
-		}
-
-		ffmpeg, err := screenshare.FindFFmpeg()
-		if err != nil {
 			log.Fatalf("screenshare: %v", err)
 		}
-
-		cfg.AudioDevice, cfg.Audio = screenshare.PickAudioDevice(ffmpeg, cfg.AudioDevice)
-
-		if cfg.Transport == "webrtc" {
-			state, err := screenshare.NewWebRTC(cfg, ffmpeg)
-			if err != nil {
-				log.Fatalf("screenshare: %v", err)
-			}
-			defer state.Stop()
-
-			screenshare.SetWebRTCState(state)
-			server.SetScreenshare(cfg.Info(), state.Dir())
-		} else {
-			capture, err := screenshare.Start(cfg, ffmpeg)
-			if err != nil {
-				log.Fatalf("screenshare: %v", err)
-			}
-			defer capture.Stop()
-
-			server.SetScreenshare(cfg.Info(), capture.Dir())
-		}
 	}
+	defer server.StopScreenshare()
 
-	server.Init(servDir)
 	server.Start(port)
 }

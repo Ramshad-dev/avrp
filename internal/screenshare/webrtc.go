@@ -62,6 +62,10 @@ func SetWebRTCState(s *WebRTCState) {
 	webRTCStateMu.Lock()
 	defer webRTCStateMu.Unlock()
 	webRTCState = s
+	if s == nil {
+		webrtcCfg = Config{}
+		webrtcFFmpeg = ""
+	}
 }
 
 func currentWebRTCState() *WebRTCState {

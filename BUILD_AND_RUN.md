@@ -154,6 +154,17 @@ If the camera is unavailable, the player now tries progressively looser constrai
 
 Camera access requires HTTPS (or `localhost`). Allow camera permission when the browser prompts. On a phone or headset, use the LAN `https://<ip>:<port>` URL and accept the certificate.
 
+## Settings UI and QR codes
+
+On startup `avrp` prints an ASCII QR code for the player URL (plus an Admin UI URL). Scan the player QR with a phone or headset to open the library directly at `https://<lan-ip>:<port>/`.
+
+Open `/admin` in a browser to toggle settings while `avrp` is running:
+
+- **Server options:** change the served video directory or HTTPS port (the listener restarts in place), or shut down `avrp`.
+- **Screenshare:** turn capture on/off, switch `hls` / `webrtc`, pick preset, latency, source (desktop/window), window title and audio device, override size/FPS/bitrate/segment seconds, apply or stop.
+
+The admin page also shows QR codes and links for both the player and the admin URL (`GET /qr.png?target=player` and `GET /qr.png?target=admin`).
+
 ## Thumbnails and ffmpeg
 
 With thumbnails enabled, `avrp` looks for `ffmpeg.exe` and `ffprobe.exe` in:

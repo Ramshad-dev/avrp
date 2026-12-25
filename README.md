@@ -82,13 +82,22 @@ avrp -d "C:\Users\User\Video\" -ss -ss-p high -ss-audio "virtual-audio-capturer"
 avrp -d "C:\Users\User\Video\" -ss -ss-l stable
 ```
 
+### Settings UI & QR codes
+
+`avrp` prints an ASCII QR code for the player URL at startup so a phone or headset can open it directly. Open `/admin` (also shown in the startup output, with its own QR code) to toggle settings while the server is running:
+
+- **Server options:** change the served directory and HTTPS port (port changes restart the listener in place), or shut down `avrp`.
+- **Screenshare:** turn capture on/off, switch between `hls` and `webrtc`, pick preset/latency/source/window/audio device, override size/FPS/bitrate/segment length, apply or stop.
+
+The HTTP endpoints behind the UI are `GET /admin/state`, `POST /admin/settings`, `POST /admin/screenshare`, `POST /admin/action`, and `GET /qr.png?target=player|admin`.
+
 ### Screensharing
 
-`-ss` captures the Windows desktop with ffmpeg, encodes H.264/AAC, and serves an HLS playlist as a synthetic `screenshare.m3u8` entry in the player's file browser. Capture settings are fixed at startup. If no DirectShow loopback device is found, capture falls back to video-only.
+`-ss` captures the Windows desktop with ffmpeg, encodes H.264/AAC, and serves an HLS playlist as a synthetic `screenshare.m3u8` entry in the player's file browser. Capture settings can be set at startup with `-ss-*` flags or toggled live from `/admin`. If no DirectShow loopback device is found, capture falls back to video-only.
 
 Presets: `low` (960x540@15), `medium` (1280x720@30), `high` (1920x1080@30), `ultra` (1920x1080@60). Individual `-ss-*` flags override the preset. System audio requires a virtual audio device such as `virtual-audio-capturer` or VB-Audio Cable; use `-ss-audio` to pick one explicitly.
 
-Latency is controlled by `-ss-l` (fixed at startup):
+Latency is controlled by `-ss-l` (or the `/admin` UI):
 
 | Mode | Segments | Playlist | Expected latency | Notes |
 | --- | --- | --- | --- | --- |

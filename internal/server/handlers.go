@@ -26,7 +26,7 @@ type ListData struct {
 const listPath = "/list/"
 
 func listHandler(w http.ResponseWriter, r *http.Request) {
-	listDir, err := url.PathUnescape(filepath.Join(servDir, filepath.FromSlash(r.URL.Path[len(listPath):])))
+	listDir, err := url.PathUnescape(filepath.Join(ServDir(), filepath.FromSlash(r.URL.Path[len(listPath):])))
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		return
@@ -42,7 +42,8 @@ func listHandler(w http.ResponseWriter, r *http.Request) {
 		Folders: folders,
 	}
 
-	if screenInfo.Enabled && screenInfo.Transport != "webrtc" && r.URL.Path[len(listPath):] == "" {
+	info, _ := currentScreenshare()
+	if info.Enabled && info.Transport != "webrtc" && r.URL.Path[len(listPath):] == "" {
 		listData.Files = append([]File{{Name: "screenshare.m3u8", Duration: 0}}, listData.Files...)
 	}
 	jsonData, err := json.Marshal(listData)
@@ -90,7 +91,7 @@ func thumbHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	id := r.URL.Query().Get("id")
-	file, err := url.PathUnescape(filepath.Join(servDir, filepath.FromSlash(r.URL.Path[len(thumbPath):])))
+	file, err := url.PathUnescape(filepath.Join(ServDir(), filepath.FromSlash(r.URL.Path[len(thumbPath):])))
 
 	if id == "" || err != nil {
 		w.WriteHeader(http.StatusBadRequest)

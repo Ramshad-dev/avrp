@@ -79,54 +79,91 @@ func getTlsConfig() (*tls.Config, error) {
 //
 // tlsConfig can be nil
 //
-// returns [<-ready], [<-done], [*http.Server]
-func new(port int, mux http.Handler, tlsConfig *tls.Config) (<-chan bool, <-chan bool, *http.Server) {
-
-	ready := make(chan bool, 1)
+// returns [<-done], [*http.Server], [bound port], [error]
+func serve(port int, mux http.Handler, tlsConfig *tls.Config) (<-chan bool, *http.Server, int, error) {
 	done := make(chan bool, 1)
+
+	url := "0.0.0.0"
+	if utils.IsGoRun() {
+		url = "127.0.0.1"
+	}
+
+	listener, err := net.Listen("tcp4", fmt.Sprintf("%s:%d", url, port))
+	if err != nil {
+		return nil, nil, 0, err
+	}
 
 	server := http.Server{
 		Handler:   mux,
 		TLSConfig: tlsConfig,
+		Addr:      listener.Addr().String(),
 	}
 
 	go func() {
-		defer close(ready)
 		defer close(done)
-
-		url := "0.0.0.0"
-		if utils.IsGoRun() {
-			url = "127.0.0.1"
-		}
-
-		listener, err := net.Listen("tcp4", fmt.Sprintf("%s:%d", url, port))
-		utils.Panic(err)
-
-		server.Addr = listener.Addr().String()
-
-		ready <- true
-
-		err = server.ServeTLS(listener, "", "")
-
+		err := server.ServeTLS(listener, "", "")
 		if err != nil && err != http.ErrServerClosed {
 			fmt.Println(err.Error())
 			panic(err)
 		}
 	}()
 
-	return ready, done, &server
+	return done, &server, listener.Addr().(*net.TCPAddr).Port, nil
 }
 
-func Start(port int) {
-	tlsConfig, err := getTlsConfig()
-	if err != nil {
-		panic(err)
+func shutdownServer(s *http.Server, done <-chan bool) {
+	if s == nil {
+		return
 	}
+	ctx, cancel := context.WithDeadline(context.TODO(), time.Now().Add(time.Second*3))
+	defer cancel()
+	_ = s.Shutdown(ctx)
+	select {
+	case <-done:
+	case <-ctx.Done():
+		log.Println("shutdown request timed out..")
+	}
+}
 
+var (
+	restartPortCh = make(chan restartRequest)
+	shutdownCh    = make(chan struct{}, 1)
+)
+
+type restartRequest struct {
+	port int
+	err  chan error
+}
+
+// RequestRestart switches the HTTPS listener to a new port without leaving the process.
+func RequestRestart(newPort int) error {
+	if newPort < 1 || newPort > 65535 {
+		return fmt.Errorf("invalid port %d (valid: 1-65535)", newPort)
+	}
+	req := restartRequest{port: newPort, err: make(chan error, 1)}
+	select {
+	case restartPortCh <- req:
+		return <-req.err
+	default:
+		return fmt.Errorf("server is not running")
+	}
+}
+
+// RequestShutdown stops the HTTPS server and exits avrp.
+func RequestShutdown() {
+	select {
+	case shutdownCh <- struct{}{}:
+	default:
+	}
+}
+
+func buildMux() *http.ServeMux {
 	mux := http.NewServeMux()
 
 	const filePath = "/file/"
-	var fileHandler = http.StripPrefix(filePath, http.FileServer(http.Dir(servDir)))
+	fileHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.StripPrefix(filePath, http.FileServer(http.Dir(ServDir()))).ServeHTTP(w, r)
+	})
 	mux.Handle(filePath, fileHandler)
 
 	const distPath = "/"
@@ -139,32 +176,60 @@ func Start(port int) {
 	mux.HandleFunc("/screen/webrtc/offer", WebRTCOfferHandler)
 	mux.HandleFunc("/screen/webrtc/answer", WebRTCAnswerHandler)
 	mux.HandleFunc("/screen/webrtc/ice_servers", WebRTCIceServersHandler)
+	mux.HandleFunc("/qr.png", qrPNGHandler)
+	registerAdmin(mux)
 
-	sigint := make(chan os.Signal, 1)
-	signal.Notify(sigint, os.Interrupt)
+	return mux
+}
 
-	ready, done, s := new(port, mux, tlsConfig)
-	<-ready
-
+func printURLs(port int) {
 	fmt.Println("Server listening on: ")
 	for _, ip := range getIps() {
 		fmt.Printf("https://%v:%v\n", ip, port)
 	}
-	<-sigint
-
-	ctx, cancel := context.WithDeadline(context.TODO(), time.Now().Add(time.Second*3))
-	defer cancel()
-
-	s.Shutdown(ctx)
-
-	log.Println("Shutting down..")
-
-	select {
-	case <-done:
-		log.Println("bye")
-	case <-ctx.Done():
-		log.Println("shutdown request timedout..")
-		log.Println("ok..")
+	fmt.Printf("Admin UI: %s\n", ServiceURL("admin"))
+	if qr := terminalQR(ServiceURL("")); qr != "" {
+		fmt.Printf("\nScan with your phone/headset to open the player:\n%s\n", ServiceURL(""))
+		fmt.Print(qr)
 	}
+}
 
+func Start(port int) {
+	tlsConfig, err := getTlsConfig()
+	if err != nil {
+		panic(err)
+	}
+	SetPort(port)
+	mux := buildMux()
+
+	sigint := make(chan os.Signal, 1)
+	signal.Notify(sigint, os.Interrupt)
+
+	for {
+		done, s, boundPort, err := serve(port, mux, tlsConfig)
+		if err != nil {
+			log.Fatalf("could not start server on port %d: %v", port, err)
+		}
+		port = boundPort
+		SetPort(port)
+		printURLs(port)
+
+		select {
+		case <-sigint:
+			log.Println("Shutting down..")
+			shutdownServer(s, done)
+			log.Println("bye")
+			return
+		case <-shutdownCh:
+			log.Println("Shutting down..")
+			shutdownServer(s, done)
+			log.Println("bye")
+			return
+		case req := <-restartPortCh:
+			shutdownServer(s, done)
+			port = req.port
+			SetPort(port)
+			req.err <- nil
+		}
+	}
 }
