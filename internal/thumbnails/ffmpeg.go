@@ -232,7 +232,7 @@ func initFfmpeg() bool {
 	accept := promptDownloadFfmpeg()
 
 	if !accept {
-		fmt.Printf("\n\nYou can disable this message, by running: avrp --no-thumb\n\n")
+		fmt.Printf("\n\nYou can disable this message, by running: avrp -nt\n\n")
 		return false
 	}
 

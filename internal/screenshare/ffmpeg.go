@@ -31,7 +31,7 @@ func FindFFmpeg() (string, error) {
 		return p, nil
 	}
 
-	return "", errors.New("ffmpeg not found; run `avrp --get-ffmpeg` or add ffmpeg to PATH")
+	return "", errors.New("ffmpeg not found; run `avrp -ffmpeg` or add ffmpeg to PATH")
 }
 
 // ListDshowAudioDevices returns DirectShow audio capture device names.

@@ -1,4 +1,4 @@
-# Building and Running avrp (Windows)
+﻿# Building and Running avrp (Windows)
 
 `avrp` is a Windows launcher/server for `aframe-vr-player`. It downloads the player from GitHub, serves your video folder over HTTPS, and lets a browser or headset play the videos. By default the updater points at the `Ramshad-dev` fork, which includes camera passthrough with chroma keying.
 
@@ -10,8 +10,8 @@ All commands below are Windows PowerShell.
 $env:Path += ';C:\Program Files\Go\bin'
 cd C:\Code\avrp
 go build -o avrp.exe .
-.\avrp.exe --update
-.\avrp.exe --dir "C:\Videos"
+.\avrp.exe -u
+.\avrp.exe -d "C:\Videos"
 ```
 
 Open the printed `https://<ip>:5000` URL.
@@ -30,7 +30,7 @@ Open the printed `https://<ip>:5000` URL.
     & 'C:\Program Files\Go\bin\go.exe' version
     ```
 - Optional: `ffmpeg.exe` and `ffprobe.exe` for video thumbnails.
-- Internet access for the first `--update` and for downloading ffmpeg if you do not already have it.
+- Internet access for the first `-u` and for downloading ffmpeg if you do not already have it.
 
 No Go installation or extra DLLs are required on the machine that only runs `avrp.exe`.
 
@@ -71,14 +71,14 @@ Copy only `avrp.exe` to the target machine. The target does not need Go, ffmpeg,
 ### Normal mode (downloads/uses the published player)
 
 ```powershell
-.\avrp.exe --update
-.\avrp.exe --dir "C:\Videos"
+.\avrp.exe -u
+.\avrp.exe -d "C:\Videos"
 ```
 
-- `--update` fetches the latest commit from `Ramshad-dev/aframe-vr-player` into `%USERPROFILE%\.avrp\dist`.
+- `-u` fetches the latest commit from `Ramshad-dev/aframe-vr-player` into `%USERPROFILE%\.avrp\dist`.
 - It prints the commit details and waits for **Enter** before downloading.
 - If `%USERPROFILE%\.avrp\dist` is missing, the first normal run performs the same update automatically.
-- `--dir` must point to the folder you want to browse. If omitted, `avrp` prompts for a path.
+- `-d` must point to the folder you want to browse. If omitted, `avrp` prompts for a path.
 
 Open the URL printed by the server, for example:
 
@@ -91,16 +91,16 @@ The server uses a self-signed certificate. The first visit shows a certificate w
 
 ### Dev mode (uses a local player checkout, no download)
 
-`--dev` serves the player files from the current working directory. This is the fastest way to test local player changes.
+`-dev` serves the player files from the current working directory. This is the fastest way to test local player changes.
 
 ```powershell
 cd C:\Code\aframe-vr-player
-C:\Code\avrp\avrp.exe --dev --dir "C:\Code\aframe-vr-player\assets" --no-thumb
+C:\Code\avrp\avrp.exe -dev -d "C:\Code\aframe-vr-player\assets" -nt
 ```
 
 - Run it from `C:\Code\aframe-vr-player`, not from `C:\Code\avrp`.
-- `--no-thumb` skips ffmpeg/thumbnail setup.
-- `--dev` still binds the HTTPS server; open the printed URL.
+- `-nt` skips ffmpeg/thumbnail setup.
+- `-dev` still binds the HTTPS server; open the printed URL.
 
 Do not use `go run .` when you need to reach the server from a phone or headset: `go run` restricts the listener to `127.0.0.1`. Build `avrp.exe` first.
 
@@ -108,27 +108,27 @@ Do not use `go run .` when you need to reach the server from a phone or headset:
 
 | Flag | Meaning |
 | --- | --- |
-| `--dir "C:\Videos"` | Folder to serve. Prompts if omitted or invalid. |
-| `--port 5000` | HTTPS port. Default `5000`. |
-| `--update` | Download the latest player commit, then exit. |
-| `--update --sha <full-sha>` | Download a specific player commit. |
-| `--dev` | Serve player files from the current directory. |
-| `--no-thumb` | Disable thumbnails for this session; avoids the ffmpeg prompt. |
-| `--toggle-thumb` | Persistently enable/disable thumbnail generation, then exit. |
-| `--get-ffmpeg` | Download ffmpeg/ffprobe into `%USERPROFILE%\.avrp\ffmpeg`, then exit. |
-| `--reset` | Delete `%USERPROFILE%\.avrp` (player, thumbnails, ffmpeg, settings). Destructive. |
+| `-d "C:\Videos"` | Folder to serve. Prompts if omitted or invalid. |
+| `-p 5000` | HTTPS port. Default `5000`. |
+| `-u` | Download the latest player commit, then exit. |
+| `-u -sha <full-sha>` | Download a specific player commit. |
+| `-dev` | Serve player files from the current directory. |
+| `-nt` | Disable thumbnails for this session; avoids the ffmpeg prompt. |
+| `-tt` | Persistently enable/disable thumbnail generation, then exit. |
+| `-ffmpeg` | Download ffmpeg/ffprobe into `%USERPROFILE%\.avrp\ffmpeg`, then exit. |
+| `-reset` | Delete `%USERPROFILE%\.avrp` (player, thumbnails, ffmpeg, settings). Destructive. |
 
 Examples:
 
 ```powershell
 # Different port
-.\avrp.exe --dir "D:\VR" --port 5055
+.\avrp.exe -d "D:\VR" -p 5055
 
 # Update to an exact commit
-.\avrp.exe --update --sha 0672e30d1c0f9c56182fc873e9d9e6cf0d9e1178
+.\avrp.exe -u -sha 0672e30d1c0f9c56182fc873e9d9e6cf0d9e1178
 
 # Skip ffmpeg entirely
-.\avrp.exe --dir "D:\VR" --no-thumb
+.\avrp.exe -d "D:\VR" -nt
 ```
 
 ## Using camera passthrough
@@ -164,13 +164,13 @@ With thumbnails enabled, `avrp` looks for `ffmpeg.exe` and `ffprobe.exe` in:
 If neither is found, it offers to download them. To avoid the prompt permanently:
 
 ```powershell
-.\avrp.exe --get-ffmpeg
+.\avrp.exe -ffmpeg
 ```
 
 Or disable thumbnails:
 
 ```powershell
-.\avrp.exe --dir "C:\Videos" --no-thumb
+.\avrp.exe -d "C:\Videos" -nt
 ```
 
 ## Offline and portable deployment
@@ -182,7 +182,7 @@ Minimum portable setup:
 1. Copy `avrp.exe` to the target PC.
 2. Use internet once to populate the player:
    ```powershell
-   .\avrp.exe --update
+   .\avrp.exe -u
    ```
 3. Optionally copy `%USERPROFILE%\.avrp\ffmpeg` for thumbnails.
 
@@ -193,7 +193,7 @@ Fully offline setup:
 3. Optionally copy `C:\Users\<source-user>\.avrp\ffmpeg` to `C:\Users\<target-user>\.avrp\ffmpeg`.
 4. Run:
    ```powershell
-   .\avrp.exe --dir "C:\Videos" --no-thumb
+   .\avrp.exe -d "C:\Videos" -nt
    ```
 
 `dist` must contain `index.html` directly (for example `%USERPROFILE%\.avrp\dist\index.html`).
@@ -222,7 +222,7 @@ Override them without rebuilding:
 ```powershell
 $env:AVRP_REPO_OWNER = 'mysterion'
 $env:AVRP_REPO_NAME = 'aframe-vr-player'
-.\avrp.exe --update
+.\avrp.exe -u
 ```
 
 The environment variables are read when `avrp.exe` starts.
@@ -247,11 +247,12 @@ Expected: build and vet succeed; `internal/cache` tests pass.
 | Camera passthrough does nothing | Use the HTTPS URL, allow camera permission, and make sure no other app owns the camera. |
 | Phone cannot open the page | Allow `avrp.exe` through Windows Firewall on private networks; use the LAN IP, not `127.0.0.1`. |
 | Certificate warning | Expected with the built-in self-signed certificate. Proceed, or trust the certificate on the device. |
-| Port already in use | Use `--port 5055` (or another free port). |
-| ffmpeg prompt every run | Run `--get-ffmpeg` once, install ffmpeg on `PATH`, or use `--no-thumb`. |
+| Port already in use | Use `-p 5055` (or another free port). |
+| ffmpeg prompt every run | Run `-ffmpeg` once, install ffmpeg on `PATH`, or use `-nt`. |
 | No thumbnails / 503 from `/thumb/` | ffmpeg is unavailable or thumbnails are disabled. Check the console output. |
-| `avrp` asks for a path | `--dir` was omitted or points to something that does not exist. |
-| `--update` says "Already on the latest version" | The installed `VERSION` matches the fork's latest commit. Use `--sha` to force a specific commit. |
+| `avrp` asks for a path | `-d` was omitted or points to something that does not exist. |
+| `-u` says "Already on the latest version" | The installed `VERSION` matches the fork's latest commit. Use `-sha` to force a specific commit. |
 | LAN URL only works on the local PC | `go run .` binds to `127.0.0.1`; build and run `avrp.exe` instead. |
 | SmartScreen blocks the exe | Unsigned binary: choose **More info > Run anyway**, or sign it for distribution. |
-| `--reset` removed everything | It deletes `%USERPROFILE%\.avrp`; re-run `--update` and `--get-ffmpeg` to restore. |
+| `-reset` removed everything | It deletes `%USERPROFILE%\.avrp`; re-run `-u` and `-ffmpeg` to restore. |
+

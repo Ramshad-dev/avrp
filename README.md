@@ -6,45 +6,45 @@ single executable program for aframe-vr-player with update feature
 Usage of avrp:
   -dev
         starts in dev mode, serves 'index.html' from current directory
-  -dir string
+  -d string
         path to video files
-  -get-ffmpeg
+  -ffmpeg
         downloads ffmpeg
-  -no-thumb
+  -nt
         disable thumbnail generation for current session
-  -port int
-        port to serve on (default 5000) (default 5000)
+  -p int
+        port to serve on (default 5000)
   -reset
         removes all configs, thumbnails & 'aframe-vr-player' files
   -sha string
         Optional - download a specific commit of aframe-vr-player (default "latest")
-  -toggle-thumb
+  -tt
         toggles disable/enable thumbnail generation
-  -screenshare
+  -ss
         captures the Windows desktop and exposes it as a video source
-  -screen-preset string
+  -ss-p string
         screenshare preset: low, medium, high or ultra (default "medium")
-  -screen-latency string
+  -ss-l string
         screenshare latency mode: low, balanced or stable (default "low")
-  -screen-segment-seconds int
+  -ss-seg int
         screenshare HLS segment length in seconds (1-5, overrides latency mode)
-  -screen-width int
+  -ss-w int
         screenshare capture width (overrides preset)
-  -screen-height int
+  -ss-h int
         screenshare capture height (overrides preset)
-  -screen-fps int
+  -ss-fps int
         screenshare capture fps (overrides preset)
-  -screen-bitrate int
+  -ss-br int
         screenshare video bitrate in Mbps (overrides preset)
-  -screen-source string
+  -ss-src string
         screenshare source: desktop or window (default "desktop")
-  -screen-window string
-        window title to capture when --screen-source=window
-  -screen-audio-device string
+  -ss-win string
+        window title to capture when -ss-src=window
+  -ss-audio string
         DirectShow audio loopback device for screenshare
-  -screen-transport string
+  -ss-t string
         screenshare transport: hls or webrtc (default "hls")
-  -update
+  -u
         checks & downloads the latest version(commit) of 'aframe-vr-player'
 ```
 
@@ -55,40 +55,40 @@ Usage of avrp:
 # -flag=x
 
 # deletes all configs of avrp and aframe-vr-player / factory reset
-avrp --reset
+avrp -reset
 
 # serve video directory 
-avrp --dir "C:\\Users\\User\\Video\\"
+avrp -d "C:\\Users\\User\\Video\\"
 # linux path
-avrp --dir "/home/user/Videos/"
+avrp -d "/home/user/Videos/"
 
 # downloads the latest version(commit) of aframe-vr-player
-avrp --update
+avrp -u
 
 # downloads https://github.com/Ramshad-dev/aframe-vr-player/tree/6757b3a6266be91c57e6236505249508b3e7d9af
 # https://github.com/Ramshad-dev/aframe-vr-player/commits/main/
-avrp --update --sha 6757b3a6266be91c57e6236505249508b3e7d9af
+avrp -u -sha 6757b3a6266be91c57e6236505249508b3e7d9af
 
 # point the updater at a different fork without rebuilding
-AVRP_REPO_OWNER=mysterion AVRP_REPO_NAME=aframe-vr-player avrp --update
+AVRP_REPO_OWNER=mysterion AVRP_REPO_NAME=aframe-vr-player avrp -u
 
 # share the desktop to the headset (720p30 by default)
-avrp --dir "C:\Users\User\Video\" --screenshare
+avrp -d "C:\Users\User\Video\" -ss
 
 # 1080p30 with a specific system-audio loopback device
-avrp --dir "C:\Users\User\Video\" --screenshare --screen-preset high --screen-audio-device "virtual-audio-capturer"
+avrp -d "C:\Users\User\Video\" -ss -ss-p high -ss-audio "virtual-audio-capturer"
 
 # lower latency, more tolerant of weak Wi-Fi
-avrp --dir "C:\Users\User\Video\" --screenshare --screen-latency stable
+avrp -d "C:\Users\User\Video\" -ss -ss-l stable
 ```
 
 ### Screensharing
 
-`--screenshare` captures the Windows desktop with ffmpeg, encodes H.264/AAC, and serves an HLS playlist as a synthetic `screenshare.m3u8` entry in the player's file browser. Capture settings are fixed at startup. If no DirectShow loopback device is found, capture falls back to video-only.
+`-ss` captures the Windows desktop with ffmpeg, encodes H.264/AAC, and serves an HLS playlist as a synthetic `screenshare.m3u8` entry in the player's file browser. Capture settings are fixed at startup. If no DirectShow loopback device is found, capture falls back to video-only.
 
-Presets: `low` (960x540@15), `medium` (1280x720@30), `high` (1920x1080@30), `ultra` (1920x1080@60). Individual `--screen-*` flags override the preset. System audio requires a virtual audio device such as `virtual-audio-capturer` or VB-Audio Cable; use `--screen-audio-device` to pick one explicitly.
+Presets: `low` (960x540@15), `medium` (1280x720@30), `high` (1920x1080@30), `ultra` (1920x1080@60). Individual `-ss-*` flags override the preset. System audio requires a virtual audio device such as `virtual-audio-capturer` or VB-Audio Cable; use `-ss-audio` to pick one explicitly.
 
-Latency is controlled by `--screen-latency` (fixed at startup):
+Latency is controlled by `-ss-l` (fixed at startup):
 
 | Mode | Segments | Playlist | Expected latency | Notes |
 | --- | --- | --- | --- | --- |
@@ -96,15 +96,16 @@ Latency is controlled by `--screen-latency` (fixed at startup):
 | `balanced` | 2s | 3 entries | ~2s | Moderate |
 | `stable` | 3s | 4 entries | ~3-4s | Most tolerant of weak Wi-Fi |
 
-`--screen-segment-seconds 1-5` overrides the segment length from the chosen mode. The player reads the active mode and its hls.js tuning from `GET /screen/config`; ordinary `.m3u8` files in the library are unaffected.
+`-ss-seg 1-5` overrides the segment length from the chosen mode. The player reads the active mode and its hls.js tuning from `GET /screen/config`; ordinary `.m3u8` files in the library are unaffected.
 
-The player must include HLS support (`libs/hls/hls.min.js` and the `hls.js` hook in `main/components/VideoState.js`). The installed `dist` is already patched, but running `--update` will replace it with the published player; publish those player changes to the fork to keep screensharing after updates.
+The player must include HLS support (`libs/hls/hls.min.js` and the `hls.js` hook in `main/components/VideoState.js`). The installed `dist` is already patched, but running `-u` will replace it with the published player; publish those player changes to the fork to keep screensharing after updates.
 
 ### WebRTC transport mode
 
-Screensharing can use a WebRTC signaling path instead of HLS. Start with `--screen-transport webrtc` (default is `hls`). In this mode the server exposes `GET /screen/webrtc/offer`, `POST /screen/webrtc/answer`, and `GET /screen/webrtc/ice_servers`, and accepts a browser answer back so the two peers can connect. The SDP offer and ICE servers are provided through those endpoints; the media pipeline is still a signaling scaffold.
+Screensharing can be switched to a WebRTC signaling path with `-ss-t webrtc` (default is `hls`). In this mode the server exposes `GET /screen/webrtc/offer`, `POST /screen/webrtc/answer`, and `GET /screen/webrtc/ice_servers`, and accepts a browser answer.
 
-Use this mode when you want the client to choose the ICE/STUN setup. HLS screensharing remains available with `--screen-transport hls`.
+**Status (recheck):** this is currently a signaling scaffold, not a working end-to-end media path. `avrp` creates a WebRTC state but does not start an ffmpeg/WebRTC media pipeline or produce a real SDP offer (it serves a placeholder offer text), and the answer is stored but not consumed. On the player side (`aframe-vr-player/main/web/webrtc.js`) the client expects a real offer/ICE and assigns incoming tracks to `video.srcObject`, but there is no screenshare start flow wired to that transport (the WebRTC button only reopens a previously stored URL). Use HLS (`-ss-t hls`) for working screensharing.
+
 # installation
 ## go cli
 ```sh
@@ -113,4 +114,3 @@ go install github.com/mysterion/avrp@latest
 ```
 ## standalone binary
 [https://github.com/mysterion/avrp/releases](https://github.com/mysterion/avrp/releases)
-

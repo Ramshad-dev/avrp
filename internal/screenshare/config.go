@@ -170,7 +170,7 @@ func Build(o Options) (Config, error) {
 	}
 	c.Window = strings.TrimSpace(o.Window)
 	if c.Source == "window" && c.Window == "" {
-		return c, errors.New("--screen-window is required when --screen-source=window")
+		return c, errors.New("-ss-win is required when -ss-src=window")
 	}
 	c.AudioDevice = strings.TrimSpace(o.AudioDevice)
 
