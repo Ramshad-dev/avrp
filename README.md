@@ -84,12 +84,12 @@ avrp -d "C:\Users\User\Video\" -ss -ss-l stable
 
 ### Settings UI & QR codes
 
-`avrp` prints an ASCII QR code for the player URL at startup so a phone or headset can open it directly. Open `/admin` (also shown in the startup output, with its own QR code) to toggle settings while the server is running:
+On startup `avrp` prints every listening URL and automatically opens `/admin` (`https://127.0.0.1:<port>/admin`) in the default browser. The admin panel shows a QR code for both the player (`/`) and the admin (`/admin`) at every listening address — LAN IPs and loopback — so a phone or headset can scan the one that matches its network:
 
 - **Server options:** change the served directory and HTTPS port (port changes restart the listener in place), or shut down `avrp`.
 - **Screenshare:** turn capture on/off, switch between `hls` and `webrtc`, pick preset/latency/source/window/audio device, override size/FPS/bitrate/segment length, apply or stop.
 
-The HTTP endpoints behind the UI are `GET /admin/state`, `POST /admin/settings`, `POST /admin/screenshare`, `POST /admin/action`, and `GET /qr.png?target=player|admin`.
+The HTTP endpoints behind the UI are `GET /admin/state`, `POST /admin/settings`, `POST /admin/screenshare`, `POST /admin/action`, and `GET /qr.png?url=<listening-url>` (or `?target=player|admin` for the primary LAN IP).
 
 ### Screensharing
 

@@ -18,6 +18,7 @@ type adminState struct {
 	Port          int                 `json:"port"`
 	PlayerURL     string              `json:"playerUrl"`
 	AdminURL      string              `json:"adminUrl"`
+	Urls          []string            `json:"urls"`
 	Screenshare   screenshare.Info    `json:"screenshare"`
 	Options       screenshare.Options `json:"options"`
 	Presets       []string            `json:"presets"`
@@ -37,6 +38,7 @@ func currentAdminState(ffmpeg string, audioDevices []string) adminState {
 		Port:          Port(),
 		PlayerURL:     ServiceURL(""),
 		AdminURL:      ServiceURL("admin"),
+		Urls:          ListeningURLs(),
 		Screenshare:   info,
 		Options:       opts,
 		Presets:       screenshare.PresetNames(),
@@ -210,9 +212,11 @@ button.secondary { background:#25323f; border-color:var(--line); color:var(--txt
 button.danger { background:var(--danger); border-color:var(--danger); color:#1c0707 }
 button:disabled { opacity:.5; cursor:default }
 .actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:6px }
-.qr { display:flex; gap:18px; align-items:center; flex-wrap:wrap }
-.qr img { width:160px; height:160px; background:#fff; border-radius:8px; border:6px solid #fff }
-.qr a { color:var(--accent) }
+.qr-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr)); gap:14px }
+.qr-card { background:#202b36; border:1px solid var(--line); border-radius:10px; padding:12px; text-align:center }
+.qr-card img { width:144px; height:144px; background:#fff; border-radius:6px; border:6px solid #fff; display:block; margin:0 auto 10px }
+.qr-card strong { display:block; font-size:13px; margin-bottom:3px }
+.qr-card a { color:var(--accent); font-size:12px; word-break:break-all }
 .msg { margin-top:12px; min-height:20px; font-size:13px }
 .msg.ok { color:#6fd39b }
 .msg.err { color:var(--danger) }
@@ -227,10 +231,7 @@ button:disabled { opacity:.5; cursor:default }
 
 <div class="card">
   <h2>Service &amp; QR codes</h2>
-  <div class="qr">
-    <div><img id="qrPlayer" alt="Player QR code"><div><a id="playerUrl" href="#" target="_blank"></a></div></div>
-    <div><img id="qrAdmin" alt="Admin QR code"><div><a id="adminUrl" href="#" target="_blank"></a></div></div>
-  </div>
+  <div id="qrGrid" class="qr-grid"></div>
 </div>
 
 <div class="card">
@@ -287,17 +288,35 @@ function fillSelect(el, values, selected) {
   }
 }
 
+function renderQRs(s) {
+  const grid = $('qrGrid');
+  grid.innerHTML = '';
+  const bases = (s.urls && s.urls.length) ? s.urls : [s.playerUrl.replace(/\/$/, '')];
+  const stamp = Date.now();
+  for (const base of bases) {
+    for (const [label, path] of [['Player', '/'], ['Admin', '/admin']]) {
+      const full = base.replace(/\/$/, '') + path;
+      const card = document.createElement('div');
+      card.className = 'qr-card';
+      const img = document.createElement('img');
+      img.alt = label + ' QR: ' + full;
+      img.src = '/qr.png?url=' + encodeURIComponent(full) + '&t=' + stamp;
+      const title = document.createElement('strong');
+      title.textContent = label + ' · ' + new URL(full).hostname;
+      const link = document.createElement('a');
+      link.href = full; link.target = '_blank'; link.rel = 'noopener'; link.textContent = full;
+      card.append(img, title, link);
+      grid.appendChild(card);
+    }
+  }
+}
+
 function render(s) {
   const portChanged = state && state.port !== s.port;
   state = s;
   $('servDir').value = s.servDir || '';
   $('port').value = s.port || '';
-  $('playerUrl').textContent = s.playerUrl;
-  $('playerUrl').href = s.playerUrl;
-  $('adminUrl').textContent = s.adminUrl;
-  $('adminUrl').href = s.adminUrl;
-  $('qrPlayer').src = '/qr.png?target=player&t=' + Date.now();
-  $('qrAdmin').src = '/qr.png?target=admin&t=' + Date.now();
+  renderQRs(s);
   const o = s.options;
   const active = s.screenshare;
   const preset = o.preset || active.preset || s.presets[0];
@@ -320,8 +339,9 @@ function render(s) {
   b.textContent = active.enabled ? ('on · ' + active.transport) : 'off';
   b.className = 'badge' + (active.enabled ? '' : ' off');
   if (portChanged) {
-    setMsg('Server restarted on port ' + s.port + ' — redirecting to ' + s.adminUrl, true);
-    setTimeout(() => { location.href = s.adminUrl; }, 1000);
+    const next = location.protocol + '//' + location.hostname + ':' + s.port + '/admin';
+    setMsg('Server restarted on port ' + s.port + ' — redirecting to ' + next, true);
+    setTimeout(() => { location.href = next; }, 1000);
   }
 }
 

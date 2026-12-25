@@ -156,14 +156,14 @@ Camera access requires HTTPS (or `localhost`). Allow camera permission when the 
 
 ## Settings UI and QR codes
 
-On startup `avrp` prints an ASCII QR code for the player URL (plus an Admin UI URL). Scan the player QR with a phone or headset to open the library directly at `https://<lan-ip>:<port>/`.
+On startup `avrp` prints every `Server listening on:` URL and automatically opens `https://127.0.0.1:<port>/admin` in your default browser. (The self-signed certificate triggers a browser warning the first time.)
 
-Open `/admin` in a browser to toggle settings while `avrp` is running:
+Use the `/admin` panel to toggle settings while `avrp` is running:
 
 - **Server options:** change the served video directory or HTTPS port (the listener restarts in place), or shut down `avrp`.
 - **Screenshare:** turn capture on/off, switch `hls` / `webrtc`, pick preset, latency, source (desktop/window), window title and audio device, override size/FPS/bitrate/segment seconds, apply or stop.
 
-The admin page also shows QR codes and links for both the player and the admin URL (`GET /qr.png?target=player` and `GET /qr.png?target=admin`).
+The admin page shows QR codes (and clickable links) for both the player (`/`) and admin (`/admin`) at **every** listening address, e.g. `https://192.168.1.4:5000`, `https://192.168.137.1:5000`, `https://127.0.0.1:5000`. Scan whichever one matches the device's network. `GET /qr.png?url=<full-url>` serves the QR PNG; `?target=player|admin` is kept for the primary LAN IP.
 
 ## Thumbnails and ffmpeg
 

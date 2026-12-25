@@ -182,16 +182,12 @@ func buildMux() *http.ServeMux {
 	return mux
 }
 
-func printURLs(port int) {
+func printURLs() {
 	fmt.Println("Server listening on: ")
-	for _, ip := range getIps() {
-		fmt.Printf("https://%v:%v\n", ip, port)
+	for _, u := range ListeningURLs() {
+		fmt.Println(u)
 	}
-	fmt.Printf("Admin UI: %s\n", ServiceURL("admin"))
-	if qr := terminalQR(ServiceURL("")); qr != "" {
-		fmt.Printf("\nScan with your phone/headset to open the player:\n%s\n", ServiceURL(""))
-		fmt.Print(qr)
-	}
+	fmt.Printf("Admin UI: %s\n", localAdminURL())
 }
 
 func Start(port int) {
@@ -205,6 +201,7 @@ func Start(port int) {
 	sigint := make(chan os.Signal, 1)
 	signal.Notify(sigint, os.Interrupt)
 
+	opened := false
 	for {
 		done, s, boundPort, err := serve(port, mux, tlsConfig)
 		if err != nil {
@@ -212,7 +209,14 @@ func Start(port int) {
 		}
 		port = boundPort
 		SetPort(port)
-		printURLs(port)
+		printURLs()
+
+		if !opened {
+			opened = true
+			if err := openBrowser(localAdminURL()); err != nil {
+				log.Printf("could not open admin UI in browser: %v", err)
+			}
+		}
 
 		select {
 		case <-sigint:
