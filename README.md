@@ -121,7 +121,7 @@ avrp -d "C:\Users\User\Video\" -ss -ss-t webrtc
 
 `avrp` uses `pion/webrtc` to generate a real SDP offer with ICE candidates and forwards ffmpeg's RTP stream (H.264 video, plus Opus audio when a DirectShow loopback device is found) to the browser. In this mode the server exposes `GET /screen/webrtc/offer`, `POST /screen/webrtc/answer`, and `GET /screen/webrtc/ice_servers`. Each offer request can create a fresh peer connection so reconnecting after a reload works. When `-ss-t webrtc` is active, the root listing exposes a synthetic `screenshare.webrtc` entry instead of `screenshare.m3u8`.
 
-In the player, open `screenshare.webrtc` from the file browser to start WebRTC playback (the same way HLS uses `screenshare.m3u8`). The player needs the matching `aframe-vr-player` changes (`main/main.js`, `main/web/webrtc.js`, `main/components/VideoState.js`, `main/components/dialog/Utils.js`) for this flow.
+In the player, open `screenshare.webrtc` from the file browser to start WebRTC playback (the same way HLS uses `screenshare.m3u8`). The player needs the matching `aframe-vr-player` changes (`main/main.js`, `main/web/webrtc.js`, `main/components/VideoState.js`, `main/components/dialog/Utils.js`) for this flow. Changing preset or custom resolution from `/admin` restarts only ffmpeg on the existing peer connection, so playback continues without re-signaling.
 
 WebRTC gives lower latency than HLS (~100-300 ms on LAN) but is less tolerant of weak Wi-Fi. Use `-ss-t hls` for the more resilient HLS transport.
 

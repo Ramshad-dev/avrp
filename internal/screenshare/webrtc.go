@@ -25,15 +25,22 @@ type ICEServer struct {
 	Credential string   `json:"credential,omitempty"`
 }
 
+type reconfigureRequest struct {
+	cfg Config
+	ack chan error
+}
+
 type WebRTCState struct {
+	cfgMu  sync.RWMutex
 	cfg    Config
 	ffmpeg string
 	dir    string
 
-	cmdMu sync.Mutex
-	cmd   *exec.Cmd
-	done  chan struct{}
-	stop  chan struct{}
+	cmdMu     sync.Mutex
+	cmd       *exec.Cmd
+	done      chan struct{}
+	stop      chan struct{}
+	restartCh chan reconfigureRequest
 
 	stopOnce sync.Once
 	doneOnce sync.Once
@@ -107,6 +114,18 @@ func NewWebRTC(cfg Config, ffmpeg string) (*WebRTCState, error) {
 
 func newWebRTCState(cfg Config, ffmpeg, dir string) (*WebRTCState, error) {
 	mediaEngine := &webrtc.MediaEngine{}
+	// Offer H.264 level 4.2 first so resolution/FPS changes up to 1080p60 on
+	// an existing peer connection stay within the negotiated decoder level.
+	if err := mediaEngine.RegisterCodec(webrtc.RTPCodecParameters{
+		RTPCodecCapability: webrtc.RTPCodecCapability{
+			MimeType:    webrtc.MimeTypeH264,
+			ClockRate:   90000,
+			SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e02a",
+		},
+		PayloadType: 110,
+	}, webrtc.RTPCodecTypeVideo); err != nil {
+		return nil, fmt.Errorf("register h264 level 4.2: %w", err)
+	}
 	if err := mediaEngine.RegisterDefaultCodecs(); err != nil {
 		return nil, fmt.Errorf("register codecs: %w", err)
 	}
@@ -157,6 +176,7 @@ func newWebRTCState(cfg Config, ffmpeg, dir string) (*WebRTCState, error) {
 		dir:        dir,
 		done:       make(chan struct{}),
 		stop:       make(chan struct{}),
+		restartCh:  make(chan reconfigureRequest, 1),
 		offerReady: make(chan struct{}),
 		answerChan: make(chan string, 1),
 		iceURLs:    []string{"stun:stun.l.google.com:19302"},
@@ -204,8 +224,19 @@ func drainRTCP(sender *webrtc.RTPSender) {
 	}()
 }
 
-func (s *WebRTCState) Config() Config { return s.cfg }
-func (s *WebRTCState) Dir() string    { return s.dir }
+func (s *WebRTCState) Config() Config {
+	s.cfgMu.RLock()
+	defer s.cfgMu.RUnlock()
+	return s.cfg
+}
+
+func (s *WebRTCState) setConfig(cfg Config) {
+	s.cfgMu.Lock()
+	s.cfg = cfg
+	s.cfgMu.Unlock()
+}
+
+func (s *WebRTCState) Dir() string { return s.dir }
 
 func (s *WebRTCState) markDone() {
 	s.doneOnce.Do(func() { close(s.done) })
@@ -260,40 +291,124 @@ func (s *WebRTCState) run(videoTrack, audioTrack *webrtc.TrackLocalStaticRTP) {
 		defer audioConn.Close()
 	}
 
-	args := buildWebRTCArgs(s.cfg, videoPort, audioPort, audioTrack != nil)
-	log.Printf("screenshare: starting webrtc %s %dx%d@%d, %d Mbps, audio=%v",
-		s.cfg.Source, s.cfg.Width, s.cfg.Height, s.cfg.FPS, s.cfg.BitrateMbps, audioTrack != nil)
-
-	cmd := exec.Command(s.ffmpeg, args...)
-	cmd.Stdout = nil
-	cmd.Stderr = os.Stderr
-	s.setCmd(cmd)
-	if err := cmd.Start(); err != nil {
-		log.Printf("screenshare: ffmpeg start failed: %v", err)
-		_ = s.pc.Close()
-		return
-	}
-
-	cmdDone := make(chan struct{})
-	go func() {
-		_ = cmd.Wait()
-		close(cmdDone)
-	}()
-
 	go forwardRTP(videoConn, videoTrack)
 	if audioConn != nil && audioTrack != nil {
 		go forwardRTP(audioConn, audioTrack)
 	}
 
-	select {
-	case <-cmdDone:
-		log.Println("screenshare: webrtc ffmpeg exited")
-	case <-s.stop:
-		log.Println("screenshare: webrtc stopping")
+	var pendingAck chan error
+	ack := func(err error) {
+		if pendingAck != nil {
+			pendingAck <- err
+			pendingAck = nil
+		}
 	}
-	_ = s.pc.Close()
-	s.killFFmpeg()
-	<-cmdDone
+
+	for {
+		cfg := s.Config()
+		args := buildWebRTCArgs(cfg, videoPort, audioPort, audioTrack != nil)
+		log.Printf("screenshare: starting webrtc %s %dx%d@%d, %d Mbps, audio=%v",
+			cfg.Source, cfg.Width, cfg.Height, cfg.FPS, cfg.BitrateMbps, audioTrack != nil)
+
+		cmd := exec.Command(s.ffmpeg, args...)
+		cmd.Stdout = nil
+		cmd.Stderr = os.Stderr
+		s.setCmd(cmd)
+		if err := cmd.Start(); err != nil {
+			log.Printf("screenshare: ffmpeg start failed: %v", err)
+			ack(err)
+			_ = s.pc.Close()
+			return
+		}
+		ack(nil)
+
+		cmdDone := make(chan struct{})
+		go func() {
+			_ = cmd.Wait()
+			close(cmdDone)
+		}()
+
+		select {
+		case <-cmdDone:
+			log.Println("screenshare: webrtc ffmpeg exited")
+			// A reconfigure may have killed ffmpeg to restart it with new settings.
+			select {
+			case req := <-s.restartCh:
+				s.setConfig(req.cfg)
+				pendingAck = req.ack
+				continue
+			default:
+			}
+			_ = s.pc.Close()
+			s.killFFmpeg()
+			return
+		case req := <-s.restartCh:
+			s.setConfig(req.cfg)
+			s.killFFmpeg()
+			<-cmdDone
+			pendingAck = req.ack
+			continue
+		case <-s.stop:
+			log.Println("screenshare: webrtc stopping")
+			ack(errors.New("webrtc state stopped"))
+			_ = s.pc.Close()
+			s.killFFmpeg()
+			<-cmdDone
+			return
+		}
+	}
+}
+
+// Reconfigure applies new capture settings to a live WebRTC session by
+// restarting only ffmpeg on the same peer connection and RTP ports, so the
+// browser keeps playing without re-signaling. It returns an error when a
+// full session restart is required (e.g. the audio track changed).
+func (s *WebRTCState) Reconfigure(cfg Config) error {
+	if s == nil {
+		return errors.New("no active webrtc session")
+	}
+	select {
+	case <-s.stop:
+		return errors.New("webrtc state stopped")
+	case <-s.done:
+		return errors.New("webrtc state done")
+	default:
+	}
+
+	cur := s.Config()
+	if (cur.Audio && cur.AudioDevice != "") != (cfg.Audio && cfg.AudioDevice != "") {
+		return errors.New("audio track change requires a new peer connection")
+	}
+
+	webRTCStateMu.Lock()
+	webrtcCfg = cfg
+	webRTCStateMu.Unlock()
+	s.setConfig(cfg)
+
+	// Before the browser answers, ffmpeg has not started yet; run() will pick
+	// up the new config when it does.
+	if s.LastAnswer() == "" {
+		return nil
+	}
+
+	req := reconfigureRequest{cfg: cfg, ack: make(chan error, 1)}
+	select {
+	case s.restartCh <- req:
+	case <-s.done:
+		return errors.New("webrtc state done")
+	case <-s.stop:
+		return errors.New("webrtc state stopped")
+	case <-time.After(10 * time.Second):
+		return errors.New("webrtc reconfigure timed out")
+	}
+	select {
+	case err := <-req.ack:
+		return err
+	case <-s.done:
+		return errors.New("webrtc state done")
+	case <-time.After(10 * time.Second):
+		return errors.New("webrtc reconfigure timed out")
+	}
 }
 
 func listenRTP() (*net.UDPConn, int, error) {

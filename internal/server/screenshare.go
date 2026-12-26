@@ -45,14 +45,34 @@ func ApplyScreenshare(opts screenshare.Options) error {
 	screenMu.Lock()
 	defer screenMu.Unlock()
 
-	stopActiveScreenshareLocked()
-
 	if !opts.Enabled {
+		stopActiveScreenshareLocked()
 		screenInfo = screenshare.Info{}
 		screenDir = ""
 		screenOptions = screenshare.Options{}
 		return nil
 	}
+
+	// Changing capture settings on a live WebRTC session restarts only ffmpeg
+	// on the existing peer connection, so the player keeps watching.
+	if opts.Transport == "webrtc" && activeWebRTC != nil {
+		cfg, err := screenshare.Build(opts)
+		if err != nil {
+			return err
+		}
+		ffmpeg, err := screenshare.FindFFmpeg()
+		if err != nil {
+			return err
+		}
+		cfg.AudioDevice, cfg.Audio = screenshare.PickAudioDevice(ffmpeg, cfg.AudioDevice)
+		if err := activeWebRTC.Reconfigure(cfg); err == nil {
+			screenInfo = cfg.Info()
+			screenOptions = opts
+			return nil
+		}
+	}
+
+	stopActiveScreenshareLocked()
 
 	cfg, err := screenshare.Build(opts)
 	if err != nil {
