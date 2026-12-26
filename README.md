@@ -6,8 +6,10 @@ single executable program for aframe-vr-player with update feature
 Usage of avrp:
   -dev
         starts in dev mode, serves 'index.html' from current directory
+  -dist string
+        path to aframe-vr-player folder to serve (default: ~/.avrp/dist)
   -d string
-        path to video files
+        path to video files (default: current directory)
   -ffmpeg
         downloads ffmpeg
   -nt
@@ -23,7 +25,7 @@ Usage of avrp:
   -ss
         captures the Windows desktop and exposes it as a video source
   -ss-p string
-        screenshare preset: low, medium, high or ultra (default "medium")
+        screenshare preset: low, medium, high, ultra or custom (default medium)
   -ss-l string
         screenshare latency mode: low, balanced or stable (default "low")
   -ss-seg int
@@ -82,13 +84,22 @@ avrp -d "C:\Users\User\Video\" -ss -ss-p high -ss-audio "virtual-audio-capturer"
 avrp -d "C:\Users\User\Video\" -ss -ss-l stable
 ```
 
+### Settings UI & QR codes
+
+On startup `avrp` prints every listening URL and automatically opens `/admin` (`https://127.0.0.1:<port>/admin`) in the default browser. The admin panel shows a QR code for both the player (`/`) and the admin (`/admin`) at every listening address — LAN IPs and loopback — so a phone or headset can scan the one that matches its network:
+
+- **Server options:** change the served directory and HTTPS port (port changes restart the listener in place), or shut down `avrp`.
+- **Screenshare:** turn capture on/off, switch between `hls` and `webrtc`, pick preset/latency/source/window/audio device, override size/FPS/bitrate/segment length, apply or stop.
+
+The HTTP endpoints behind the UI are `GET /admin/state`, `POST /admin/settings`, `POST /admin/screenshare`, `POST /admin/action`, and `GET /qr.png?url=<listening-url>` (or `?target=player|admin` for the primary LAN IP).
+
 ### Screensharing
 
-`-ss` captures the Windows desktop with ffmpeg, encodes H.264/AAC, and serves an HLS playlist as a synthetic `screenshare.m3u8` entry in the player's file browser. Capture settings are fixed at startup. If no DirectShow loopback device is found, capture falls back to video-only.
+`-ss` captures the Windows desktop with ffmpeg, encodes H.264/AAC, and serves an HLS playlist as a synthetic `screenshare.m3u8` entry in the player's file browser. Capture settings can be set at startup with `-ss-*` flags or toggled live from `/admin`. If no DirectShow loopback device is found, capture falls back to video-only.
 
-Presets: `low` (960x540@15), `medium` (1280x720@30), `high` (1920x1080@30), `ultra` (1920x1080@60). Individual `-ss-*` flags override the preset. System audio requires a virtual audio device such as `virtual-audio-capturer` or VB-Audio Cable; use `-ss-audio` to pick one explicitly.
+Presets: `low` (960x540@15), `medium` (1280x720@30), `high` (1920x1080@30), `ultra` (1920x1080@60), and `custom` (starts from `medium` and lets you set width, height, FPS and bitrate yourself). In `/admin`, choosing a preset fills the editable fields with its defaults; selecting `custom` (or editing a parameter) uses your exact values. On the CLI, use `-ss-p custom -ss-w ... -ss-h ... -ss-fps ... -ss-br ...`, or pass individual `-ss-*` overrides with any preset. System audio requires a virtual audio device such as `virtual-audio-capturer` or VB-Audio Cable; use `-ss-audio` to pick one explicitly.
 
-Latency is controlled by `-ss-l` (fixed at startup):
+Latency is controlled by `-ss-l` (or the `/admin` UI):
 
 | Mode | Segments | Playlist | Expected latency | Notes |
 | --- | --- | --- | --- | --- |
@@ -102,9 +113,17 @@ The player must include HLS support (`libs/hls/hls.min.js` and the `hls.js` hook
 
 ### WebRTC transport mode
 
-Screensharing can be switched to a WebRTC signaling path with `-ss-t webrtc` (default is `hls`). In this mode the server exposes `GET /screen/webrtc/offer`, `POST /screen/webrtc/answer`, and `GET /screen/webrtc/ice_servers`, and accepts a browser answer.
+Screensharing can use a real WebRTC media path instead of HLS:
 
-**Status (recheck):** this is currently a signaling scaffold, not a working end-to-end media path. `avrp` creates a WebRTC state but does not start an ffmpeg/WebRTC media pipeline or produce a real SDP offer (it serves a placeholder offer text), and the answer is stored but not consumed. On the player side (`aframe-vr-player/main/web/webrtc.js`) the client expects a real offer/ICE and assigns incoming tracks to `video.srcObject`, but there is no screenshare start flow wired to that transport (the WebRTC button only reopens a previously stored URL). Use HLS (`-ss-t hls`) for working screensharing.
+```sh
+avrp -d "C:\Users\User\Video\" -ss -ss-t webrtc
+```
+
+`avrp` uses `pion/webrtc` to generate a real SDP offer with ICE candidates and forwards ffmpeg's RTP stream (H.264 video, plus Opus audio when a DirectShow loopback device is found) to the browser. In this mode the server exposes `GET /screen/webrtc/offer`, `POST /screen/webrtc/answer`, and `GET /screen/webrtc/ice_servers`. Each offer request can create a fresh peer connection so reconnecting after a reload works. When `-ss-t webrtc` is active, the root listing exposes a synthetic `screenshare.webrtc` entry instead of `screenshare.m3u8`.
+
+In the player, open `screenshare.webrtc` from the file browser to start WebRTC playback (the same way HLS uses `screenshare.m3u8`). The player needs the matching `aframe-vr-player` changes (`main/main.js`, `main/web/webrtc.js`, `main/components/VideoState.js`, `main/components/dialog/Utils.js`) for this flow. Changing preset or custom resolution from `/admin` restarts only ffmpeg on the existing peer connection, so playback continues without re-signaling.
+
+WebRTC gives lower latency than HLS (~100-300 ms on LAN) but is less tolerant of weak Wi-Fi. Use `-ss-t hls` for the more resilient HLS transport.
 
 # installation
 ## go cli

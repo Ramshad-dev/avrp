@@ -1,7 +1,6 @@
 package server
 
-var servDir string
-
+// Init sets the directory served by /file/, /list/ and /thumb/.
 func Init(sd string) {
-	servDir = sd
+	InitDir(sd)
 }

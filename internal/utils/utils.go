@@ -22,6 +22,7 @@ var (
 )
 
 var DEV bool
+var DistOverride string
 
 func Init() {
 
@@ -41,6 +42,13 @@ func Init() {
 	DistDir = filepath.Join(ConfigDir, "dist")
 	if DEV {
 		DistDir = "."
+	}
+	if DistOverride != "" {
+		if abs, err := filepath.Abs(DistOverride); err == nil {
+			DistDir = abs
+		} else {
+			DistDir = DistOverride
+		}
 	}
 
 	AppDir, err = os.Executable()
