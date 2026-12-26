@@ -43,8 +43,12 @@ func listHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	info, _ := currentScreenshare()
-	if info.Enabled && info.Transport != "webrtc" && r.URL.Path[len(listPath):] == "" {
-		listData.Files = append([]File{{Name: "screenshare.m3u8", Duration: 0}}, listData.Files...)
+	if info.Enabled && r.URL.Path[len(listPath):] == "" {
+		name := "screenshare.m3u8"
+		if info.Transport == "webrtc" {
+			name = "screenshare.webrtc"
+		}
+		listData.Files = append([]File{{Name: name, Duration: 0}}, listData.Files...)
 	}
 	jsonData, err := json.Marshal(listData)
 	if err != nil {

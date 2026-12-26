@@ -91,7 +91,7 @@ The server uses a self-signed certificate. The first visit shows a certificate w
 
 ### Dev mode / custom player folder (no download)
 
-`-dev` serves the player files from the current working directory. `-dist <folder>` serves any local `aframe-vr-player` checkout without changing directories — use it when your local player has features (such as the WebRTC screenshare button) that the downloaded `~/.avrp\dist` build does not have yet.
+`-dev` serves the player files from the current working directory. `-dist <folder>` serves any local `aframe-vr-player` checkout without changing directories — use it when your local player has features (such as the `screenshare.webrtc` listing entry) that the downloaded `~/.avrp\dist` build does not have yet.
 
 ```powershell
 cd C:\Code\aframe-vr-player
