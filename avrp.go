@@ -43,6 +43,7 @@ func main() {
 	var screenTransport string
 
 	flag.BoolVar(&utils.DEV, "dev", false, "starts in dev mode, serves 'index.html' from current directory")
+	flag.StringVar(&utils.DistOverride, "dist", "", "path to aframe-vr-player folder to serve (default: ~/.avrp/dist)")
 	flag.BoolVar(&update, "u", false, "checks & downloads the latest version(commit) of 'aframe-vr-player'")
 	flag.StringVar(&sha, "sha", "latest", "Optional - download a specific commit of aframe-vr-player")
 	flag.StringVar(&servDir, "d", "", "path to video files (default: current directory)")
@@ -106,8 +107,11 @@ func main() {
 	// commands 👆
 
 	// running for the first time
-	if !dist.Valid() && !utils.DEV {
+	if !dist.Valid() && !utils.DEV && utils.DistOverride == "" {
 		dist.Update("latest")
+	}
+	if !utils.DEV {
+		log.Printf("Player directory: %s", utils.DistDir)
 	}
 
 	if !isPathValid(servDir) {

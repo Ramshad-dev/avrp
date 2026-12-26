@@ -6,6 +6,8 @@ single executable program for aframe-vr-player with update feature
 Usage of avrp:
   -dev
         starts in dev mode, serves 'index.html' from current directory
+  -dist string
+        path to aframe-vr-player folder to serve (default: ~/.avrp/dist)
   -d string
         path to video files (default: current directory)
   -ffmpeg

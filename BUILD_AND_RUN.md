@@ -89,18 +89,22 @@ https://127.0.0.1:5000
 
 The server uses a self-signed certificate. The first visit shows a certificate warning; choose **Advanced** and proceed, or trust the certificate on that device.
 
-### Dev mode (uses a local player checkout, no download)
+### Dev mode / custom player folder (no download)
 
-`-dev` serves the player files from the current working directory. This is the fastest way to test local player changes.
+`-dev` serves the player files from the current working directory. `-dist <folder>` serves any local `aframe-vr-player` checkout without changing directories — use it when your local player has features (such as the WebRTC screenshare button) that the downloaded `~/.avrp\dist` build does not have yet.
 
 ```powershell
 cd C:\Code\aframe-vr-player
 C:\Code\avrp\avrp.exe -dev -d "C:\Code\aframe-vr-player\assets" -nt
 ```
 
-- Run it from `C:\Code\aframe-vr-player`, not from `C:\Code\avrp`.
+```powershell
+C:\Code\avrp\avrp.exe -dist "C:\Code\aframe-vr-player" -d "C:\Code\aframe-vr-player\assets" -nt
+```
+
+- Run `-dev` from `C:\Code\aframe-vr-player`, not from `C:\Code\avrp`.
 - `-nt` skips ffmpeg/thumbnail setup.
-- `-dev` still binds the HTTPS server; open the printed URL.
+- Both modes still bind the HTTPS server; open the printed URL.
 
 Do not use `go run .` when you need to reach the server from a phone or headset: `go run` restricts the listener to `127.0.0.1`. Build `avrp.exe` first.
 
@@ -113,6 +117,7 @@ Do not use `go run .` when you need to reach the server from a phone or headset:
 | `-u` | Download the latest player commit, then exit. |
 | `-u -sha <full-sha>` | Download a specific player commit. |
 | `-dev` | Serve player files from the current directory. |
+| `-dist "<folder>"` | Serve player files from a specific local `aframe-vr-player` folder. |
 | `-nt` | Disable thumbnails for this session; avoids the ffmpeg prompt. |
 | `-tt` | Persistently enable/disable thumbnail generation, then exit. |
 | `-ffmpeg` | Download ffmpeg/ffprobe into `%USERPROFILE%\.avrp\ffmpeg`, then exit. |
