@@ -11,12 +11,11 @@ import (
 )
 
 var (
-	screenMu       sync.RWMutex
-	screenInfo     screenshare.Info
-	screenDir      string
-	screenOptions  screenshare.Options
-	activeCapture  *screenshare.Capture
-	activeWebRTC   *screenshare.WebRTCState
+	screenMu      sync.RWMutex
+	screenInfo    screenshare.Info
+	screenDir     string
+	screenOptions screenshare.Options
+	activeCapture *screenshare.Capture
 )
 
 func init() {
@@ -55,20 +54,24 @@ func ApplyScreenshare(opts screenshare.Options) error {
 
 	// Changing capture settings on a live WebRTC session restarts only ffmpeg
 	// on the existing peer connection, so the player keeps watching.
-	if opts.Transport == "webrtc" && activeWebRTC != nil {
-		cfg, err := screenshare.Build(opts)
-		if err != nil {
-			return err
-		}
-		ffmpeg, err := screenshare.FindFFmpeg()
-		if err != nil {
-			return err
-		}
-		cfg.AudioDevice, cfg.Audio = screenshare.PickAudioDevice(ffmpeg, cfg.AudioDevice)
-		if err := activeWebRTC.Reconfigure(cfg); err == nil {
-			screenInfo = cfg.Info()
-			screenOptions = opts
-			return nil
+	// Always look up the active state: a player reload gets a fresh offer via
+	// WebRTCFreshOffer, which replaces the session behind admin's back.
+	if opts.Transport == "webrtc" {
+		if state := screenshare.ActiveWebRTC(); state != nil {
+			cfg, err := screenshare.Build(opts)
+			if err != nil {
+				return err
+			}
+			ffmpeg, err := screenshare.FindFFmpeg()
+			if err != nil {
+				return err
+			}
+			cfg.AudioDevice, cfg.Audio = screenshare.PickAudioDevice(ffmpeg, cfg.AudioDevice)
+			if err := state.Reconfigure(cfg); err == nil {
+				screenInfo = cfg.Info()
+				screenOptions = opts
+				return nil
+			}
 		}
 	}
 
@@ -90,8 +93,6 @@ func ApplyScreenshare(opts screenshare.Options) error {
 		if err != nil {
 			return err
 		}
-		activeWebRTC = state
-		screenshare.SetWebRTCState(state)
 		screenInfo = cfg.Info()
 		screenDir = state.Dir()
 	} else {
@@ -112,11 +113,7 @@ func stopActiveScreenshareLocked() {
 		activeCapture.Stop()
 		activeCapture = nil
 	}
-	if activeWebRTC != nil {
-		activeWebRTC.Stop()
-		activeWebRTC = nil
-	}
-	screenshare.SetWebRTCState(nil)
+	screenshare.StopCurrentWebRTC()
 }
 
 // StopScreenshare stops capture without changing the stored options.

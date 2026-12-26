@@ -60,25 +60,39 @@ type WebRTCState struct {
 
 var (
 	webRTCStateMu sync.Mutex
+	freshOfferMu  sync.Mutex
 	webRTCState   *WebRTCState
 	webrtcCfg     Config
 	webrtcFFmpeg  string
 )
 
+// SetWebRTCState replaces the active WebRTC session, stopping the previous one.
 func SetWebRTCState(s *WebRTCState) {
 	webRTCStateMu.Lock()
-	defer webRTCStateMu.Unlock()
+	old := webRTCState
 	webRTCState = s
 	if s == nil {
 		webrtcCfg = Config{}
 		webrtcFFmpeg = ""
 	}
+	webRTCStateMu.Unlock()
+
+	if old != nil && old != s {
+		old.Stop()
+	}
 }
 
-func currentWebRTCState() *WebRTCState {
+// ActiveWebRTC returns the currently active WebRTC session, or nil.
+func ActiveWebRTC() *WebRTCState {
 	webRTCStateMu.Lock()
 	defer webRTCStateMu.Unlock()
 	return webRTCState
+}
+
+// StopCurrentWebRTC stops the active session and clears the saved config so
+// stale offers cannot be served after screenshare is disabled or restarted.
+func StopCurrentWebRTC() {
+	SetWebRTCState(nil)
 }
 
 func NewWebRTC(cfg Config, ffmpeg string) (*WebRTCState, error) {
@@ -92,8 +106,7 @@ func NewWebRTC(cfg Config, ffmpeg string) (*WebRTCState, error) {
 		return nil, errors.New("ffmpeg path is required")
 	}
 
-	webrtcCfg = cfg
-	webrtcFFmpeg = ffmpeg
+	StopCurrentWebRTC()
 
 	dir := filepath.Join(utils.ConfigDir, "screenshare-webrtc")
 	if err := os.RemoveAll(dir); err != nil {
@@ -108,6 +121,10 @@ func NewWebRTC(cfg Config, ffmpeg string) (*WebRTCState, error) {
 		_ = os.RemoveAll(dir)
 		return nil, err
 	}
+	webRTCStateMu.Lock()
+	webrtcCfg = cfg
+	webrtcFFmpeg = ffmpeg
+	webRTCStateMu.Unlock()
 	SetWebRTCState(s)
 	return s, nil
 }
@@ -597,26 +614,30 @@ func (s *WebRTCState) ICEServers() []ICEServer {
 // WebRTCFreshOffer creates a new WebRTC peer connection/offer for a client,
 // replacing any previous session. This allows reconnects after a player reload.
 func WebRTCFreshOffer() (string, error) {
+	freshOfferMu.Lock()
+	defer freshOfferMu.Unlock()
+
 	webRTCStateMu.Lock()
-	if !webrtcCfg.Enabled {
-		webRTCStateMu.Unlock()
+	cfg, ffmpeg := webrtcCfg, webrtcFFmpeg
+	webRTCStateMu.Unlock()
+	if !cfg.Enabled {
 		return "", errors.New("webrtc screenshare is not enabled")
 	}
-	old := webRTCState
-	webRTCStateMu.Unlock()
 
-	if old != nil {
-		old.Stop()
-	}
+	SetWebRTCState(nil)
 
 	dir := filepath.Join(utils.ConfigDir, "screenshare-webrtc")
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return "", err
 	}
-	s, err := newWebRTCState(webrtcCfg, webrtcFFmpeg, dir)
+	s, err := newWebRTCState(cfg, ffmpeg, dir)
 	if err != nil {
 		return "", err
 	}
+	webRTCStateMu.Lock()
+	webrtcCfg = cfg
+	webrtcFFmpeg = ffmpeg
+	webRTCStateMu.Unlock()
 	SetWebRTCState(s)
 	return s.OfferText(), nil
 }
